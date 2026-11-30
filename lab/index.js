@@ -1038,7 +1038,7 @@ function readDeclaredMcpServers() {
 // 不写入 mcp.json 声明源，也不污染 ~/.claude.json 运行状态。
 function getManagedMcpPath() {
   return path.join(
-    path.dirname(getClaudeStatePath()),
+    process.env.CLAUDE_CONFIG_DIR || CLAUDE_ROOT,
     ".claude-lab-mcp.json",
   );
 }

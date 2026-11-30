@@ -50,4 +50,4 @@ Thumbs.db
 logs/
 desktop.init
 # MCP 服务截图的临时存储目录
-tem_imgs/
+tmp_imgs/
