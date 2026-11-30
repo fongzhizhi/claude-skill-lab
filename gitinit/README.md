@@ -10,7 +10,7 @@
 | --- | --- |
 | 幂等 git init | 已存在 `.git` 仓库时自动跳过 |
 | 模板覆盖 | 每次执行都把 `gitinit/.gitignore.template` 覆盖到 `~/.claude/.gitignore`，与 switch 覆盖 settings.json 行为一致 |
-| 安全忽略 | 模板忽略含 API Key 的 `settings.json` 与会话/历史/缓存等动态目录，追踪范围聚焦 lab 部署产物 |
+| 安全忽略 | `settings.json` 默认追踪（纯本地、不 push）；忽略 `settings.local.json`、会话/历史/缓存等动态状态、`state/`、`.claude-lab-mcp.json` 与截图临时目录 |
 
 ## 前置依赖
 

@@ -6,12 +6,18 @@
 
 - 修复 MCP 配置从未生效的问题：根因是 Claude Code 不读取 `~/.claude/settings.json` 的 `mcpServers`（settings schema 无此键，MCP 加载器也不读取），user scope 的 MCP 服务实际存储在 `~/.claude.json` 顶层 `mcpServers`
 - 新增 `settings/mcp.json` 作为 MCP 声明的唯一来源（结构同项目级 `.mcp.json` 的 `mcpServers`，支持 `{HOME}` 占位符）；`profiles/_base.json` 中的 `mcpServers` 已移除，避免被 profile 合并写进 `settings.json`
+- MCP 浏览器服务命名为 **cdp**（与既有 `mcp__cdp__*` 权限对齐）：`npx -y chrome-devtools-mcp@latest --userDataDir={HOME}/.cache/chrome-cdp-bridge/profile --chromeArg=--remote-debugging-port=9222`。用专属 profile 启动独立 Chrome 并开放 `127.0.0.1:9222`，避免与日常 Chrome / 其他 `--autoConnect` 实例争抢同一浏览器；`-y` 防止 npx 首次安装确认阻塞 stdio
 - `lab/index.js` 新增 `syncMcpServers()`：读取 `mcp.json` 并合并写入 `~/.claude.json` 的 user scope；采用「读原文件 → 只改 `mcpServers` → 原子替换」，保留该状态文件的其他所有键；只新增/更新声明项，不删除手动添加的服务
+- 新增托管清单 `.claude-lab-mcp.json`（跟随 `CLAUDE_CONFIG_DIR`，默认 `~/.claude/`）：记录 lab 写入过的服务名；`mcp.json` 中改名/移除服务时，自动清理 user scope 中的旧条目（本次已将旧的 `chrome-devtools` 清理为 `cdp`），清单之外的服务不动
+- 健壮性加固：`mcp.json` 不存在或 `mcpServers` 缺失/类型错误时**跳过**同步（不再当成空声明清空托管服务）；只有显式 `mcpServers: {}` 才视为清空。MCP 同步提前到 CLAUDE.md 复制之前，`~/.claude.json` 损坏时 fail-fast、不留半成品；错误文案由「已跳过」改为「同步中止」
+- Windows 下 `~/.claude.json` 被占用时 `rename` 的 `EPERM/EBUSY/EACCES` 增加有限重试（5 次、递增退避），失败时清理临时文件并报明确错误
+- `playwright` 补充 `npx -y`，与 `cdp` 对齐，避免首次安装确认阻塞 stdio；托管清单与 Claude Code `state/` 已加入 `gitinit/.gitignore.template` 忽略项
 - `claude-lab deploy settings` 与 `claude-lab switch <profile>` 都会触发 MCP 同步；`deploy --all` 因此一并生效
 - `switch` 在写入 `settings.json` 前兜底剥离 profile 中误写的 `mcpServers`；`--ephemeral` 输出同样不包含该键
-- `claude-lab status` 新增 MCP 同步状态核对，并对 `settings.json` 中残留的无效 `mcpServers` 键告警
-- `permissions.allow` 新增 `mcp__chrome-devtools__*` / `mcp__playwright__*`：MCP 服务真正生效后，浏览器工具调用不再逐条弹权限确认（与既有 `mcp__cdp__*` 放行风格一致）
-- 校验方式：`claude mcp get <name>` / `claude mcp list`；MCP 配置在下次启动会话时加载
+- `claude-lab status` 新增 MCP 同步状态核对、改名/移除残留告警，并对 `settings.json` 中残留的无效 `mcpServers` 键告警
+- `permissions.allow` 保留既有 `mcp__cdp__*`、新增 `mcp__playwright__*`：MCP 服务真正生效后，浏览器工具调用不再逐条弹权限确认
+- `_base.json` 的 `env` 新增 `MCP_TIMEOUT: 90000`：npx 冷启动握手约 25s、首次调用约 39s，超过 Claude Code 默认 30s 启动超时，会误报 MCP 连接失败；放宽后 `cdp` / `playwright` 均可正常连接
+- 校验方式：`claude mcp get <name>` / `claude mcp list`；也可直接以 MCP 协议调用 `list_pages` 验证浏览器启动。MCP 配置在下次启动会话时加载
 
 ## 2026-11-10
 

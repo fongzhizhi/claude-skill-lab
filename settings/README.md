@@ -40,13 +40,19 @@ claude-lab deploy --all      # 一键部署所有模块时一并包含
 
 ### MCP 服务同步
 
-`mcp.json` 的 `mcpServers`（如 `chrome-devtools`、`playwright`）会在 `deploy settings` / `switch` 时合并写入 `~/.claude.json` 顶层 `mcpServers`（Claude Code 的 user scope）：
+`mcp.json` 的 `mcpServers`（如 `cdp`、`playwright`）会在 `deploy settings` / `switch` 时合并写入 `~/.claude.json` 顶层 `mcpServers`（Claude Code 的 user scope）：
 
 - MCP 只在 `mcp.json` 声明，不参与 profile 差异（profile 中的 `mcpServers` 会被忽略并剥离）；该文件不会被 Claude Code 自动加载，也可作为 `claude --mcp-config <path>` 的输入
 - 只新增/更新仓库声明的服务，不删除你手动添加的其他 user scope 服务
+- 服务改名/移除后，`syncMcpServers()` 依据托管清单 `.claude-lab-mcp.json`（跟随 `CLAUDE_CONFIG_DIR`，默认 `~/.claude/`）自动清理 user scope 中的旧条目；清单之外的服务不动
+- 声明源无效（文件不存在 / 缺 `mcpServers` / 类型错误）时**跳过**同步，不会误删已托管服务；只有显式 `"mcpServers": {}` 才视为清空
+- MCP 同步先于 `CLAUDE.md` 复制执行；`~/.claude.json` 无法解析时 fail-fast，命令以「MCP 同步中止」退出，不会留下半成品
+- Windows 下 `~/.claude.json` 被运行中的 Claude Code 占用时，`rename` 会做有限重试（`EPERM/EBUSY/EACCES`）
+- `cdp` 使用专属 `userDataDir` 启动独立 Chrome 并开放 `127.0.0.1:9222`，不会附着日常 Chrome；若同机其他工具也使用 9222，需改用其他端口（`--chromeArg=--remote-debugging-port=<port>`）
 - `~/.claude.json` 同时承载 Claude Code 运行状态，写入采用「读原文件 → 只改 `mcpServers` → 原子替换」，其余键原样保留
 - 设置 `CLAUDE_CONFIG_DIR` 时目标文件为其目录下的 `.claude.json`
 - 写入后需重启 Claude Code 会话，MCP 服务才会加载；可用 `claude mcp list` / `claude mcp get <name>` 校验
+- `_base.json` 的 `env.MCP_TIMEOUT` 设为 90000：npx 冷启动（解析/下载 + 握手）可能超过默认 30s，放宽后避免 MCP 被误判为连接失败
 
 > 注意：`settings.json` 的 `mcpServers` 是无效键，Claude Code 不会加载。旧配置里残留的该键会在下次 `claude-lab switch <profile>` 时自动移除。
 

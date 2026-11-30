@@ -2,6 +2,11 @@
 
 <!-- 记录 gitinit/ 的每次变更。 -->
 
+## v0.1.2（2026-11-30）
+
+- `.gitignore` 模板新增忽略：`.claude-lab-mcp.json`（claude-lab MCP 托管清单，本地运行时状态）、`state/`（Claude Code 运行时状态，如 MCP 发现结果）、`tem_imgs/`（MCP 截图临时目录）。
+- 同步修正 README「安全忽略」描述：`settings.json` 自 v0.1.1 起默认追踪，忽略范围是本地覆盖配置与动态状态，而非含 Key 的 settings.json。
+
 ## v0.1.1（2026-09-12）
 
 - `.gitignore` 模板调整：`settings.json` 改为**默认追踪**（switch 的覆盖目标；纯本地不 push 不增加暴露面——能访问 `.git` 的进程必然也能直接读 `settings.json` 明文）；仅忽略 `settings.local.json`（Claude Code 本地覆盖、非 lab 产物）。

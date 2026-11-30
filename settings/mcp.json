@@ -1,16 +1,18 @@
 {
   "mcpServers": {
-    "chrome-devtools": {
+    "cdp": {
       "command": "npx",
       "args": [
         "-y",
         "chrome-devtools-mcp@latest",
-        "--autoConnect"
+        "--userDataDir={HOME}/.cache/chrome-cdp-bridge/profile",
+        "--chromeArg=--remote-debugging-port=9222"
       ]
     },
     "playwright": {
       "command": "npx",
       "args": [
+        "-y",
         "@playwright/mcp@latest"
       ]
     }

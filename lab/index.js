@@ -465,20 +465,25 @@ function deploySettings() {
   const settingsDir = path.join(ROOT, SETTINGS_MODULE);
   log(`部署: ${SETTINGS_MODULE} → ${CLAUDE_ROOT}`);
 
+  // 先校验仓库文件，再执行任何写操作，避免部分部署
   for (const rel of SETTINGS_DEPLOY_FILES) {
     const srcFile = path.join(settingsDir, rel);
     if (!fs.existsSync(srcFile)) {
       error(`缺少文件: ${SETTINGS_MODULE}/${rel}`);
     }
+  }
+
+  // MCP 同步先于文件复制：~/.claude.json 损坏时 fail-fast，
+  // 不会出现 CLAUDE.md 已覆盖、命令却以失败退出的半成品状态
+  syncMcpServers();
+
+  for (const rel of SETTINGS_DEPLOY_FILES) {
+    const srcFile = path.join(settingsDir, rel);
     const destFile = path.join(CLAUDE_ROOT, rel);
     fs.mkdirSync(path.dirname(destFile), { recursive: true });
     fs.copyFileSync(srcFile, destFile);
     log(`  ${rel} → ${destFile}`);
   }
-
-  // MCP 服务不在 settings.json 中（Claude Code 不读取该键），
-  // 从 settings/mcp.json 同步到 ~/.claude.json 的 user scope
-  syncMcpServers();
 
   success(`部署完成: ${SETTINGS_MODULE}`);
 }
@@ -786,9 +791,22 @@ function cmdStatus() {
     }
 
     // MCP 服务：user scope 存储在 ~/.claude.json，与仓库声明逐一核对
-    const declaredMcp = readDeclaredMcpServers();
+    let declaredRaw = {};
+    try {
+      declaredRaw = readDeclaredMcpServers();
+    } catch (e) {
+      log(`  ❌ settings/mcp.json 无法解析（${e.message}）`);
+      declaredRaw = null;
+    }
+    if (declaredRaw === null) {
+      log(
+        "  ⚠️  settings/mcp.json 不存在或缺少有效的 mcpServers 对象（deploy settings / switch 会跳过 MCP 同步）"
+      );
+    }
+    const declaredMcp = declaredRaw || {};
     const mcpNames = Object.keys(declaredMcp);
-    if (mcpNames.length > 0) {
+    const managedMcp = readManagedMcpNames();
+    if (mcpNames.length > 0 || managedMcp.length > 0) {
       const statePath = getClaudeStatePath();
       let synced = {};
       let stateBroken = false;
@@ -813,6 +831,15 @@ function cmdStatus() {
           log(`  ⚠️  MCP ${name} - 已同步但与仓库不一致（运行 deploy settings / switch 更新）`);
         } else {
           log(`  ✅ MCP ${name} - 已同步（user scope）`);
+        }
+      }
+      // 已从 mcp.json 改名/移除、但 user scope 中仍残留的托管服务。
+      // 声明源无效时不提示清理（同步会跳过，避免误导）
+      if (!stateBroken && declaredRaw !== null) {
+        for (const name of managedMcp) {
+          if (!declaredMcp[name] && synced[name]) {
+            log(`  ⚠️  MCP ${name} - 已不在 mcp.json 中（运行 deploy settings / switch 清理）`);
+          }
         }
       }
     }
@@ -982,24 +1009,115 @@ function getClaudeStatePath() {
 
 // 读取 settings/mcp.json 中声明的 MCP 服务，并展开 {HOME} 占位符
 // （mcp.json 是 lab 的声明源，不参与 profile 合并，也不会自动加载）
+// 返回值：有效对象；或 null（文件不存在 / 缺少 mcpServers / 类型错误）。
+// null 表示「声明源无效」，调用方必须跳过同步，不能当成「声明为空」去删服务。
 function readDeclaredMcpServers() {
   const mcpPath = path.join(ROOT, SETTINGS_MODULE, "mcp.json");
-  if (!fs.existsSync(mcpPath)) return {};
-  const config = JSON.parse(fs.readFileSync(mcpPath, "utf-8"));
+  if (!fs.existsSync(mcpPath)) return null;
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(mcpPath, "utf-8"));
+  } catch (e) {
+    error(`无法解析 ${mcpPath}（${e.message}）`);
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return null;
+  }
+  if (!Object.prototype.hasOwnProperty.call(config, "mcpServers")) {
+    return null;
+  }
   const servers = config.mcpServers;
   if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
-    return {};
+    return null;
   }
   return expandHomeInConfig(JSON.parse(JSON.stringify(servers)));
 }
 
+// lab 托管的 MCP 服务名清单：mcp.json 中改名/移除服务后，用它定位并清理
+// 状态文件中的旧条目。位置跟随 Claude 配置目录（默认 ~/.claude），
+// 不写入 mcp.json 声明源，也不污染 ~/.claude.json 运行状态。
+function getManagedMcpPath() {
+  return path.join(
+    path.dirname(getClaudeStatePath()),
+    ".claude-lab-mcp.json",
+  );
+}
+
+function readManagedMcpNames() {
+  const managedPath = getManagedMcpPath();
+  if (!fs.existsSync(managedPath)) return [];
+  try {
+    const data = JSON.parse(fs.readFileSync(managedPath, "utf-8"));
+    return Array.isArray(data.servers)
+      ? data.servers.filter((name) => typeof name === "string")
+      : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function writeManagedMcpNames(names) {
+  const managedPath = getManagedMcpPath();
+  const content = JSON.stringify({ servers: names }, null, 2) + "\n";
+  if (
+    fs.existsSync(managedPath) &&
+    fs.readFileSync(managedPath, "utf-8") === content
+  ) {
+    return;
+  }
+  fs.mkdirSync(path.dirname(managedPath), { recursive: true });
+  fs.writeFileSync(managedPath, content, "utf-8");
+}
+
+// Windows 下 ~/.claude.json 可能被运行中的 Claude Code 短暂占用，
+// rename 会抛 EPERM/EBUSY；做有限重试，仍失败则抛出明确错误。
+function replaceFileWithRetry(tmpPath, destPath, attempts = 5) {
+  let lastError;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      fs.renameSync(tmpPath, destPath);
+      return;
+    } catch (e) {
+      lastError = e;
+      if (!["EPERM", "EBUSY", "EACCES"].includes(e.code)) break;
+      // 同步等待（CLI 无异步上下文），给占用方释放文件的时间
+      Atomics.wait(
+        new Int32Array(new SharedArrayBuffer(4)),
+        0,
+        0,
+        100 * (i + 1),
+      );
+    }
+  }
+  try {
+    fs.unlinkSync(tmpPath);
+  } catch (e) {
+    // 清理临时文件失败不覆盖原始错误
+  }
+  error(`无法写入 ${destPath}（${lastError.code || lastError.message}）`);
+}
+
 // 把 settings/mcp.json 的 mcpServers 合并写入 ~/.claude.json 顶层 mcpServers。
-// 只新增/更新仓库声明的服务，不删除用户手动添加的其他服务；
-// 除 mcpServers 外的所有键原样保留（该文件同时承载 Claude Code 运行状态）。
+// 新增/更新仓库声明的服务，并清理上次托管、但已从 mcp.json 改名/移除的条目；
+// 不删除用户手动添加的其他服务。除 mcpServers 外的所有键原样保留
+// （该文件同时承载 Claude Code 运行状态）。
 function syncMcpServers() {
+  const mcpPath = path.join(ROOT, SETTINGS_MODULE, "mcp.json");
+  // 没有声明源时保持现状，避免误删已托管的服务
+  if (!fs.existsSync(mcpPath)) {
+    log("  settings/mcp.json 不存在，跳过 MCP 同步");
+    return;
+  }
+
   const declared = readDeclaredMcpServers();
+  // 声明源存在但无效（缺 mcpServers / 类型错误）时跳过：
+  // 不能把「无效」当成「声明为空」，否则会误删全部托管服务
+  if (declared === null) {
+    log("  ⚠️  settings/mcp.json 缺少有效的 mcpServers 对象，已跳过 MCP 同步");
+    return;
+  }
   const names = Object.keys(declared);
-  if (names.length === 0) return;
+  const declaredSet = new Set(names);
 
   const statePath = getClaudeStatePath();
   let state = {};
@@ -1007,10 +1125,10 @@ function syncMcpServers() {
     try {
       state = JSON.parse(fs.readFileSync(statePath, "utf-8"));
     } catch (e) {
-      error(`无法解析 ${statePath}（${e.message}），已跳过 MCP 同步`);
+      error(`无法解析 ${statePath}（${e.message}），MCP 同步中止`);
     }
     if (!state || typeof state !== "object" || Array.isArray(state)) {
-      error(`${statePath} 内容不是 JSON 对象，已跳过 MCP 同步`);
+      error(`${statePath} 内容不是 JSON 对象，MCP 同步中止`);
     }
   }
 
@@ -1021,26 +1139,43 @@ function syncMcpServers() {
       ? state.mcpServers
       : {};
 
-  let changed = 0;
-  for (const name of names) {
-    if (JSON.stringify(current[name]) !== JSON.stringify(declared[name])) {
-      current[name] = declared[name];
-      changed++;
+  // 清理上次托管、但已不在 mcp.json 中的服务（改名或移除）
+  const removed = [];
+  for (const name of readManagedMcpNames()) {
+    if (!declaredSet.has(name) && current[name]) {
+      delete current[name];
+      removed.push(name);
     }
   }
 
-  if (changed === 0) {
-    log(`  MCP 服务已同步（user scope）: ${names.join(", ")}`);
-    return;
+  let updated = 0;
+  for (const name of names) {
+    if (JSON.stringify(current[name]) !== JSON.stringify(declared[name])) {
+      current[name] = declared[name];
+      updated++;
+    }
   }
 
-  state.mcpServers = current;
-  // 原子写入：先写同目录临时文件再 rename，避免中途失败留下半截 JSON
-  const tmpPath = `${statePath}.claude-lab.tmp`;
-  fs.mkdirSync(path.dirname(statePath), { recursive: true });
-  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf-8");
-  fs.renameSync(tmpPath, statePath);
-  success(`MCP 服务已写入 user scope（${statePath}）: ${names.join(", ")}`);
+  const changed = removed.length + updated;
+  if (changed > 0) {
+    state.mcpServers = current;
+    // 原子写入：先写同目录临时文件再 rename，避免中途失败留下半截 JSON
+    const tmpPath = `${statePath}.claude-lab.tmp`;
+    fs.mkdirSync(path.dirname(statePath), { recursive: true });
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf-8");
+    replaceFileWithRetry(tmpPath, statePath);
+  }
+
+  writeManagedMcpNames(names);
+
+  if (removed.length > 0) {
+    log(`  🗑️  MCP 服务已从 user scope 移除: ${removed.join(", ")}`);
+  }
+  if (changed === 0) {
+    log(`  MCP 服务已同步（user scope）: ${names.join(", ") || "（无）"}`);
+    return;
+  }
+  success(`MCP 服务已写入 user scope（${statePath}）: ${names.join(", ") || "（无）"}`);
   log("    MCP 配置在下次启动 Claude Code 会话时加载");
 }
 
@@ -1153,14 +1288,15 @@ function buildProfileConfig(profile) {
 function applyProfile(profile) {
   const { merged, tokenInherited } = buildProfileConfig(profile);
 
+  // settings.json 不承载 MCP 服务，单独同步到 ~/.claude.json 的 user scope。
+  // 先同步再写 settings.json：状态文件损坏时 fail-fast，不改动 profile 配置
+  syncMcpServers();
+
   const claudeSettingsPath = path.join(HOME, ".claude", "settings.json");
   const dir = path.dirname(claudeSettingsPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(claudeSettingsPath, JSON.stringify(merged, null, 2));
   success(`切换到 profile: ${profile}`);
-
-  // settings.json 不承载 MCP 服务，单独同步到 ~/.claude.json 的 user scope
-  syncMcpServers();
 
   if (tokenInherited) {
     log("");

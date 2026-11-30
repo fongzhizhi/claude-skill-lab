@@ -2,6 +2,25 @@
 
 <!-- 记录配置使用过程中发现的问题与改进建议。 -->
 
+## 2026-11-30（MCP 同步健壮性评审）
+
+- P1 采纳：`mcp.json` 缺 `mcpServers` / 类型错误时，原实现返回空声明并清空托管服务。现改为返回 `null` 并跳过同步；显式 `{}` 才视为清空。已用 `{"mcp": {}}` 复现验证：`cdp`/`playwright` 均保留
+- P2 采纳：原错误文案写「已跳过」但 `error()` 实际抛错。现 MCP 同步前置到 CLAUDE.md 复制之前，`~/.claude.json` 损坏时 fail-fast；文案改为「MCP 同步中止」。已用临时 `CLAUDE_CONFIG_DIR` + 非法 JSON 验证：退出码 1、CLAUDE.md 未被覆盖
+- P3 采纳：Windows 下 `renameSync` 对 `EPERM/EBUSY/EACCES` 增加 5 次递增退避重试，失败清理临时文件并报明确错误（锁竞争的极端场景未实测）
+- P4 部分采纳：`playwright` 补 `npx -y`（首次安装确认的隐患成立）；「`playwright/mcp@latest` 缺 `@`」不成立，实际配置是 scoped 包 `@playwright/mcp@latest`
+- P5 采纳：实际状态文件是 `.claude-lab-mcp.json`（不是 `state/mcp.json`）；已连同 Claude Code 自身的 `state/`、`tem_imgs/` 加入 `gitinit/.gitignore.template`，并重新 `gitinit` 验证被忽略
+- P6 采纳：托管清单路径改为跟随 `CLAUDE_CONFIG_DIR`（默认仍是 `~/.claude/.claude-lab-mcp.json`），与 `~/.claude.json` 同居；已用临时配置目录验证
+- P7 不适用：本仓库没有「300m 防御性退化」相关逻辑，无法对应
+- 说明：评审中的 `lib/help/doctor/*`、`resolveClaudeArgvServers()`、`copy registry` 等路径/函数在本仓库不存在，应为其他实现的评审；以上按本仓库实际代码逐条核对
+
+## 2026-11-30（MCP 服务改名与浏览器隔离）
+
+- 现象：`chrome-devtools-mcp` 使用 `--autoConnect` 时会附着本机已运行的 Chrome；若本地已有同包 cdp 服务，两个实例会挂到同一个浏览器上相互干扰
+- 采纳：服务名改为 `cdp`（与既有 `mcp__cdp__*` 权限对齐），启动参数改为专属 `userDataDir` + `--chromeArg=--remote-debugging-port=9222`：独立启动自己的 Chrome，不再 autoConnect 日常浏览器；保留 `npx -y` 防止首次安装确认阻塞 stdio
+- 采纳：新增托管清单 `~/.claude/.claude-lab-mcp.json`，`mcp.json` 改名/移除服务时自动清理 user scope 旧条目（避免旧 `chrome-devtools` 残留继续 autoConnect）；`status` 对残留托管项告警
+- 注意：`cdp` 会开放 `127.0.0.1:9222`；若另一个 cdp 工具也连 9222，仍会共享同一浏览器，需改用不同端口
+- 追加：`claude mcp get` 报连接超时的根因是 npx 冷启动（握手约 25s、首次调用约 39s）超过默认 30s，并非配置错误；`_base.json` 的 `env` 增加 `MCP_TIMEOUT: 90000` 后 `cdp` / `playwright` 均连接正常。直接以 MCP 协议调用 `list_pages` 也可用于区分「配置问题」与「启动超时」
+
 ## 2026-11-30（mcpServers 无效）
 
 - 现象：`profiles/_base.json` 里配置了 `chrome-devtools` / `playwright`，`claude-lab deploy settings` 后 MCP 并没有安装；`claude mcp list` 显示无任何服务

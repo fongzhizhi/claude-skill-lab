@@ -83,7 +83,7 @@ claude-lab vscode             # 同步 settings/vscode/* 到本地 VSCode User �
 
 - 是 `~/.claude/` 的镜像：`settings.template.json` 入仓（占位符），`settings.json` 不入仓（`.gitignore`，含真实 API Key，手动从模板拷贝生成）
 - 多模型切换：`profiles/_base.json` + `<profile>.json` 深度合并 → 写入 `~/.claude/settings.json`
-- **MCP 服务**：`settings/mcp.json` 是唯一声明源（结构同 `.mcp.json` 的 `mcpServers`）；它不属于 settings.json 配置（Claude Code 不读取该键），由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）；`switch` 会兜底剥离 profile 中误写的死键
+- **MCP 服务**：`settings/mcp.json` 是唯一声明源（结构同 `.mcp.json` 的 `mcpServers`）；它不属于 settings.json 配置（Claude Code 不读取该键），由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）；托管清单 `.claude-lab-mcp.json`（跟随 `CLAUDE_CONFIG_DIR`，默认 `~/.claude/`）用于在改名/移除时清理旧条目；声明源无效时跳过同步而非清空，`switch` 兜底剥离 profile 中误写的死键。基座 `env.MCP_TIMEOUT` 设为 90000，避免 npx 冷启动超过默认 30s 被误判为连接失败
 - **ANTHROPIC_AUTH_TOKEN 保护**（`lab/index.js` 的 `buildProfileConfig`）：profile/base 中为占位符（如 `API_KEY`、`YOUR_API_KEY_HERE`）时移除该键并继承本地已有真实值，防止误覆盖
 - `settings/CLAUDE.md` 是部署到 `~/.claude/CLAUDE.md` 的**全局个人指令**，与本项目级 CLAUDE.md 无关
 

@@ -8,6 +8,7 @@
 
 | 版本 | 日期       | 变更说明                                                                                                                                                                 |
 | ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| v2.5 | 2026-11-30 | MCP 浏览器服务改名 `cdp` 并隔离运行：专属 `userDataDir` + `--chromeArg=--remote-debugging-port=9222` 启动独立 Chrome，不再 `--autoConnect` 日常浏览器；新增托管清单 `.claude-lab-mcp.json`（跟随 `CLAUDE_CONFIG_DIR`），改名/移除服务时自动清理 user scope 旧条目；`env.MCP_TIMEOUT=90000` 放宽 npx 冷启动；无效声明源跳过同步、MCP 同步前置 fail-fast、Windows rename 重试。 |
 | v2.4 | 2026-11-30 | 修复 MCP 配置无效问题：新增 `settings/mcp.json` 作为唯一声明源（原 `_base.json` 的 `mcpServers` 移除），因 Claude Code 不读取 `settings.json` 的 `mcpServers`，改由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层（user scope）；`switch` 兜底剥离 settings.json 中的死键，`status` 增加 MCP 同步核对。 |
 | v2.3 | 2026-11-10 | VSCode 配置接入同步命令：新增 `claude-lab vscode`（`--check`），将 `settings/vscode/*` 静态覆盖到平台对应的 VSCode User 目录；不并入 `deploy --all`，避免误覆盖编辑器本地配置。       |
 | v2.2 | 2026-11-03 | settings 模块接入 deploy：`settings/CLAUDE.md` 收编全局个人指令，`claude-lab deploy settings` 静态部署到 `~/.claude/CLAUDE.md`；`settings.json` 仍由 switch 管理。       |
@@ -347,7 +348,7 @@ settings/
 
 1. **模板与实际分离**：`settings.template.json` 入仓（含占位符），`settings.json` 不入仓（`.gitignore`），由手动拷贝模板并填充真实 Key。
 2. **按通道分离**：`CLAUDE.md` 由 `deploy settings` 纯静态复制到 `~/.claude/CLAUDE.md`；`settings.json` 由 `switch` 合并 profiles 后写入。`deploy` 永久跳过 `settings.json`，避免模板占位符覆盖真实 token。
-3. **MCP 独立文件与通道**：Claude Code 不读取 `settings.json` 的 `mcpServers`（schema 无此键）；MCP 声明单独维护在 `settings/mcp.json`（结构同 `.mcp.json`），由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）；`switch` 兜底剥离 profile 中误写的 `mcpServers`。
+3. **MCP 独立文件与通道**：Claude Code 不读取 `settings.json` 的 `mcpServers`（schema 无此键）；MCP 声明单独维护在 `settings/mcp.json`（结构同 `.mcp.json`），由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）；`switch` 兜底剥离 profile 中误写的 `mcpServers`。同步时用托管清单 `.claude-lab-mcp.json`（跟随 `CLAUDE_CONFIG_DIR`，默认 `~/.claude/`）记录 lab 写入过的服务名：`mcp.json` 中改名/移除服务后自动清理旧条目，清单之外的服务不动。声明源无效（文件缺失 / 缺 `mcpServers` / 类型错误）时跳过同步，避免把「无效」当成「空声明」清空托管服务；显式 `mcpServers: {}` 才视为清空。
 4. **多模型配置用"基座 + 差异"**：`_base.json` 存公共配置，各模型文件只放差异字段。
 5. **`CLAUDE.md` 优先级**：全局 `~/.claude/CLAUDE.md` 与项目级 `./CLAUDE.md` 合并，项目级配置优先。
 
@@ -372,8 +373,8 @@ settings/
 2. 读取 `settings/profiles/<name>.json`
 3. 深度合并（`<name>.json` 覆盖 `_base.json` 同名字段）
 4. 剥离 `mcpServers`（不是 settings.json 的合法键）
-5. 将合并结果写入 `~/.claude/settings.json`
-6. 调用 `syncMcpServers()`，把 `settings/mcp.json` 的 `mcpServers` 合并进 `~/.claude.json` 顶层
+5. 调用 `syncMcpServers()`，把 `settings/mcp.json` 的 `mcpServers` 合并进 `~/.claude.json` 顶层；失败则中止，不改写 settings.json
+6. 将合并结果写入 `~/.claude/settings.json`
 
 **API Key 处理策略**：
 
@@ -507,13 +508,12 @@ lab deploy suites/openspec    # 显式部署套件
 
 `lab deploy settings`（或 `lab deploy --all` 时一并执行）：
 
-1. 定位到 `settings/`
-2. 按 `SETTINGS_DEPLOY_FILES` 白名单逐个复制（当前仅 `CLAUDE.md`）
-3. `CLAUDE.md` → `~/.claude/CLAUDE.md`，直接覆盖
-4. 调用 `syncMcpServers()`，把 `settings/mcp.json` 的 `mcpServers` 合并进 `~/.claude.json` 顶层（user scope）
-5. 跳过 `settings.json`（由 `switch` 生成）与 `profiles/*`（不落盘）；`vscode/*` 由独立的 `lab vscode` 命令同步，不经过 `deploy`
+1. 定位到 `settings/`，先校验 `SETTINGS_DEPLOY_FILES` 白名单文件是否存在
+2. 调用 `syncMcpServers()`，把 `settings/mcp.json` 的 `mcpServers` 合并进 `~/.claude.json` 顶层（user scope）；失败则中止，不覆盖任何文件
+3. 按白名单逐个复制（当前仅 `CLAUDE.md`）→ `~/.claude/CLAUDE.md`
+4. 跳过 `settings.json`（由 `switch` 生成）与 `profiles/*`（不落盘）；`vscode/*` 由独立的 `lab vscode` 命令同步，不经过 `deploy`
 
-`lab status` 对白名单文件做逐字节比较，本地与仓库不一致时报告漂移，并逐项核对 MCP 服务的同步状态；`settings.json` 残留无效 `mcpServers` 键时会告警。`lab remove settings` 会被拒绝，因为 `~/.claude/CLAUDE.md` 与 `settings.json` 属于个人环境本体。
+`lab status` 对白名单文件做逐字节比较，本地与仓库不一致时报告漂移，并逐项核对 MCP 服务的同步状态（含已从 `mcp.json` 移除但仍在 user scope 残留的托管项）；`settings.json` 残留无效 `mcpServers` 键时会告警。`lab remove settings` 会被拒绝，因为 `~/.claude/CLAUDE.md` 与 `settings.json` 属于个人环境本体。
 
 ### 覆盖策略
 
