@@ -83,6 +83,7 @@ claude-lab vscode             # 同步 settings/vscode/* 到本地 VSCode User �
 
 - 是 `~/.claude/` 的镜像：`settings.template.json` 入仓（占位符），`settings.json` 不入仓（`.gitignore`，含真实 API Key，手动从模板拷贝生成）
 - 多模型切换：`profiles/_base.json` + `<profile>.json` 深度合并 → 写入 `~/.claude/settings.json`
+- **MCP 服务**：`settings/mcp.json` 是唯一声明源（结构同 `.mcp.json` 的 `mcpServers`）；它不属于 settings.json 配置（Claude Code 不读取该键），由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）；`switch` 会兜底剥离 profile 中误写的死键
 - **ANTHROPIC_AUTH_TOKEN 保护**（`lab/index.js` 的 `buildProfileConfig`）：profile/base 中为占位符（如 `API_KEY`、`YOUR_API_KEY_HERE`）时移除该键并继承本地已有真实值，防止误覆盖
 - `settings/CLAUDE.md` 是部署到 `~/.claude/CLAUDE.md` 的**全局个人指令**，与本项目级 CLAUDE.md 无关
 

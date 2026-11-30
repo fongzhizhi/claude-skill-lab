@@ -58,8 +58,8 @@ claude-lab deploy --all
 # 4. 开发完成后，只重新部署迭代过的模块（没必要全量重来）
 claude-lab deploy commit-draft   # 之后对话中输入 /commit-draft 即可使用
 
-# 5. 更新全局个人指令（修改 settings/CLAUDE.md 后）
-claude-lab deploy settings       # 静态复制到 ~/.claude/CLAUDE.md
+# 5. 更新全局个人指令与 MCP 服务（修改 settings/CLAUDE.md 或 settings/mcp.json 后）
+claude-lab deploy settings       # 复制 CLAUDE.md + 同步 MCP 到 ~/.claude.json
 
 # 6. 切换模型配置
 claude-lab switch                # 列出可用 profiles
@@ -84,15 +84,15 @@ claude-lab vscode                # settings/vscode/* → 本地 VSCode User 目�
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `claude-lab`                              | 显示帮助                                                                                        |
 | `claude-lab list`                         | 列出所有可部署模块（含套件与 settings）                                                         |
-| `claude-lab status`                       | 显示本地部署状态（含 `settings/CLAUDE.md` 一致性）                                              |
+| `claude-lab status`                       | 显示本地部署状态（含 `settings/CLAUDE.md` 一致性与 MCP 同步状态）                                |
 | `claude-lab deploy <name>`                | 部署（类型自动推断）                                                                            |
 | `claude-lab deploy <type>/<name>`         | 同名冲突时显式限定                                                                              |
 | `claude-lab deploy suites/<name>`         | 部署聚合套件                                                                                    |
-| `claude-lab deploy settings`              | 部署全局 `~/.claude/CLAUDE.md`（`settings.json` 仍由 switch 管）                                |
+| `claude-lab deploy settings`              | 部署全局 `~/.claude/CLAUDE.md` 并同步 MCP 服务（`settings.json` 仍由 switch 管）                 |
 | `claude-lab deploy --all`                 | 一键部署所有模块（含 settings）                                                                 |
 | `claude-lab remove <name>`                | 卸载已部署模块（settings 不提供卸载）                                                           |
 | `claude-lab switch`                       | 列出可用 profiles                                                                               |
-| `claude-lab switch <profile>`             | 切换模型配置                                                                                    |
+| `claude-lab switch <profile>`             | 切换模型配置（同时同步 MCP 服务）                                                               |
 | `claude-lab switch <profile> --ephemeral` | 仅当前会话生效                                                                                  |
 | `claude-lab gitinit`                      | 覆盖 `~/.claude/.gitignore`（来自 `gitinit/.gitignore.template`，同 switch 覆盖 settings.json） |
 | `claude-lab vscode`                       | 同步 `settings/vscode/*` 到本地 VSCode User 目录                                                 |
@@ -128,7 +128,7 @@ claude-lab vscode                # settings/vscode/* → 本地 VSCode User 目�
 | **[ones CLI](clis/ones/README.md)**                                 | clis     | ONES 版 glab：webapi 直连读写工单/评论/工时（`ones ticket/comment/hours/doctor/auth`），Bearer 直连免浏览器，refresh 自动续期，npm run link:ones 注册全局命令                            |
 | **[ones](suites/ones/README.md)**                                   | suite    | ONES 工单操作流：`/ones:init`（含认证）、`read`、`comment`、`hours`、`wrapup` 5 个命令 + `ones-core` 技能；可逆直发/不可逆确认两档写安全、工单上下文自动识别、AI 内容标识；依赖 ones CLI |
 | **[session-keeper](suites/session-keeper/README.md)**               | suite    | 会话体验守护：当前提供标题自动维护（`UserPromptSubmit` hook 每轮提醒 + 技能判定话题变化并以最新话题改写，支持 ONES 单号前缀），后续可扩展会话状态等能力                                  |
-| **[settings](settings/README.md)**                                  | settings | 多模型切换（`_base.json` + profiles 合并）+ 全局 `CLAUDE.md` 部署（`deploy settings`）+ VSCode 配置同步（`claude-lab vscode`）                                                             |
+| **[settings](settings/README.md)**                                  | settings | 多模型切换（`_base.json` + profiles 合并）+ 全局 `CLAUDE.md` 部署（`deploy settings`）+ MCP 服务同步（`~/.claude.json` user scope）+ VSCode 配置同步（`claude-lab vscode`）                  |
 | **[gitinit](gitinit/README.md)**                                    | gitinit  | `~/.claude` 本地 git 追踪：`claude-lab gitinit` 覆盖 `.gitignore`（同 switch 覆盖 settings.json），追踪 deploy/switch 的文件变化                                                         |
 
 ### 🟢 独立应用

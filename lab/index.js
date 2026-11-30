@@ -476,6 +476,10 @@ function deploySettings() {
     log(`  ${rel} → ${destFile}`);
   }
 
+  // MCP 服务不在 settings.json 中（Claude Code 不读取该键），
+  // 从 settings/mcp.json 同步到 ~/.claude.json 的 user scope
+  syncMcpServers();
+
   success(`部署完成: ${SETTINGS_MODULE}`);
 }
 
@@ -780,6 +784,55 @@ function cmdStatus() {
         log(`  ⚠️  settings/${rel} - 已部署但与仓库不一致（本地已漂移）`);
       }
     }
+
+    // MCP 服务：user scope 存储在 ~/.claude.json，与仓库声明逐一核对
+    const declaredMcp = readDeclaredMcpServers();
+    const mcpNames = Object.keys(declaredMcp);
+    if (mcpNames.length > 0) {
+      const statePath = getClaudeStatePath();
+      let synced = {};
+      let stateBroken = false;
+      if (fs.existsSync(statePath)) {
+        try {
+          const state = JSON.parse(fs.readFileSync(statePath, "utf-8"));
+          synced = state.mcpServers || {};
+        } catch (e) {
+          stateBroken = true;
+        }
+      }
+      for (const name of mcpNames) {
+        if (stateBroken) {
+          log(`  ⚠️  MCP ${name} - ${statePath} 无法解析，同步状态未知`);
+          break;
+        }
+        if (!synced[name]) {
+          log(`  ❌ MCP ${name} - 未同步（运行 claude-lab deploy settings / switch）`);
+        } else if (
+          JSON.stringify(synced[name]) !== JSON.stringify(declaredMcp[name])
+        ) {
+          log(`  ⚠️  MCP ${name} - 已同步但与仓库不一致（运行 deploy settings / switch 更新）`);
+        } else {
+          log(`  ✅ MCP ${name} - 已同步（user scope）`);
+        }
+      }
+    }
+
+    // settings.json 中的 mcpServers 是无效死键，提醒执行 switch 重新生成
+    const localSettingsPath = path.join(CLAUDE_ROOT, "settings.json");
+    if (fs.existsSync(localSettingsPath)) {
+      try {
+        const localSettings = JSON.parse(
+          fs.readFileSync(localSettingsPath, "utf-8")
+        );
+        if (localSettings.mcpServers) {
+          log(
+            "  ⚠️  settings.json 含无效的 mcpServers 键（Claude Code 不读取），运行 claude-lab switch <profile> 重新生成"
+          );
+        }
+      } catch (e) {
+        // settings.json 本身损坏不在 status 的检查范围内，忽略
+      }
+    }
   }
 
   if (
@@ -916,6 +969,81 @@ function expandHomeInConfig(value) {
   return value;
 }
 
+// ============================================
+// MCP 服务同步（user scope）
+// ============================================
+
+// Claude Code 不读取 ~/.claude/settings.json 的 mcpServers（schema 无此键，
+// 加载器也不读）。user scope 的 MCP 服务统一存储在 ~/.claude.json 顶层
+// mcpServers；设置 CLAUDE_CONFIG_DIR 时文件位于该目录下的 .claude.json。
+function getClaudeStatePath() {
+  return path.join(process.env.CLAUDE_CONFIG_DIR || HOME, ".claude.json");
+}
+
+// 读取 settings/mcp.json 中声明的 MCP 服务，并展开 {HOME} 占位符
+// （mcp.json 是 lab 的声明源，不参与 profile 合并，也不会自动加载）
+function readDeclaredMcpServers() {
+  const mcpPath = path.join(ROOT, SETTINGS_MODULE, "mcp.json");
+  if (!fs.existsSync(mcpPath)) return {};
+  const config = JSON.parse(fs.readFileSync(mcpPath, "utf-8"));
+  const servers = config.mcpServers;
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
+    return {};
+  }
+  return expandHomeInConfig(JSON.parse(JSON.stringify(servers)));
+}
+
+// 把 settings/mcp.json 的 mcpServers 合并写入 ~/.claude.json 顶层 mcpServers。
+// 只新增/更新仓库声明的服务，不删除用户手动添加的其他服务；
+// 除 mcpServers 外的所有键原样保留（该文件同时承载 Claude Code 运行状态）。
+function syncMcpServers() {
+  const declared = readDeclaredMcpServers();
+  const names = Object.keys(declared);
+  if (names.length === 0) return;
+
+  const statePath = getClaudeStatePath();
+  let state = {};
+  if (fs.existsSync(statePath)) {
+    try {
+      state = JSON.parse(fs.readFileSync(statePath, "utf-8"));
+    } catch (e) {
+      error(`无法解析 ${statePath}（${e.message}），已跳过 MCP 同步`);
+    }
+    if (!state || typeof state !== "object" || Array.isArray(state)) {
+      error(`${statePath} 内容不是 JSON 对象，已跳过 MCP 同步`);
+    }
+  }
+
+  const current =
+    state.mcpServers &&
+    typeof state.mcpServers === "object" &&
+    !Array.isArray(state.mcpServers)
+      ? state.mcpServers
+      : {};
+
+  let changed = 0;
+  for (const name of names) {
+    if (JSON.stringify(current[name]) !== JSON.stringify(declared[name])) {
+      current[name] = declared[name];
+      changed++;
+    }
+  }
+
+  if (changed === 0) {
+    log(`  MCP 服务已同步（user scope）: ${names.join(", ")}`);
+    return;
+  }
+
+  state.mcpServers = current;
+  // 原子写入：先写同目录临时文件再 rename，避免中途失败留下半截 JSON
+  const tmpPath = `${statePath}.claude-lab.tmp`;
+  fs.mkdirSync(path.dirname(statePath), { recursive: true });
+  fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf-8");
+  fs.renameSync(tmpPath, statePath);
+  success(`MCP 服务已写入 user scope（${statePath}）: ${names.join(", ")}`);
+  log("    MCP 配置在下次启动 Claude Code 会话时加载");
+}
+
 // 校验 profile 并合并 _base.json + <profile>.json，返回合并后的配置对象
 function buildProfileConfig(profile) {
   const settingsDir = path.join(ROOT, "settings");
@@ -952,6 +1080,11 @@ function buildProfileConfig(profile) {
   }
 
   const merged = deepMerge(base, override);
+
+  // mcpServers 不是 ~/.claude/settings.json 的合法键（Claude Code 不读取），
+  // MCP 声明应写在 settings/mcp.json，由 syncMcpServers() 写入 ~/.claude.json；
+  // 此处兜底剥离 profile 中误写的 mcpServers，避免死键写进 settings.json
+  delete merged.mcpServers;
 
   // hooks 支持 {HOME}：switch 写入 settings.json 前展开，保证 hook 脚本路径可移植
   if (merged.hooks) {
@@ -1025,6 +1158,9 @@ function applyProfile(profile) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(claudeSettingsPath, JSON.stringify(merged, null, 2));
   success(`切换到 profile: ${profile}`);
+
+  // settings.json 不承载 MCP 服务，单独同步到 ~/.claude.json 的 user scope
+  syncMcpServers();
 
   if (tokenInherited) {
     log("");
@@ -1185,12 +1321,12 @@ function showHelp() {
   claude-lab deploy <name> 部署模块 (自动推断)
   claude-lab deploy <type>/<name> 部署指定类型模块
   claude-lab deploy suites/<name> 部署聚合套件
-  claude-lab deploy settings  部署全局 CLAUDE.md（settings.json 由 switch 管理）
+  claude-lab deploy settings  部署全局 CLAUDE.md 并同步 MCP 服务（settings.json 由 switch 管理）
   claude-lab deploy --all  一键部署所有模块
   claude-lab deploy --all --switch <profile>  一键部署并切换配置
   claude-lab remove <name> 卸载模块（settings 不提供卸载）
   claude-lab switch        列出可用 profiles
-  claude-lab switch <profile> 切换模型配置
+  claude-lab switch <profile> 切换模型配置（同时同步 MCP 服务）
   claude-lab switch <profile> --ephemeral  临时切换
   claude-lab gitinit       初始化 ~/.claude 本地 git 追踪（git init + .gitignore）
   claude-lab vscode        同步 VSCode 用户配置（settings/vscode → 本地）

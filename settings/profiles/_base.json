@@ -40,6 +40,8 @@
       "WebFetch",
       "WebSearch",
       "mcp__cdp__*",
+      "mcp__chrome-devtools__*",
+      "mcp__playwright__*",
       "mcp__claude-vscode__*"
     ],
     "additionalDirectories": [
@@ -73,21 +75,5 @@
         ]
       }
     ]
-  },
-  "mcpServers": {
-    "chrome-devtools": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "chrome-devtools-mcp@latest",
-        "--autoConnect"
-      ]
-    },
-    "playwright": {
-      "command": "npx",
-      "args": [
-        "@playwright/mcp@latest"
-      ]
-    }
   }
 }

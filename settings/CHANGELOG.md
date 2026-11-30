@@ -2,6 +2,17 @@
 
 <!-- 记录 settings/ 下的每次配置变更。 -->
 
+## 2026-11-30
+
+- 修复 MCP 配置从未生效的问题：根因是 Claude Code 不读取 `~/.claude/settings.json` 的 `mcpServers`（settings schema 无此键，MCP 加载器也不读取），user scope 的 MCP 服务实际存储在 `~/.claude.json` 顶层 `mcpServers`
+- 新增 `settings/mcp.json` 作为 MCP 声明的唯一来源（结构同项目级 `.mcp.json` 的 `mcpServers`，支持 `{HOME}` 占位符）；`profiles/_base.json` 中的 `mcpServers` 已移除，避免被 profile 合并写进 `settings.json`
+- `lab/index.js` 新增 `syncMcpServers()`：读取 `mcp.json` 并合并写入 `~/.claude.json` 的 user scope；采用「读原文件 → 只改 `mcpServers` → 原子替换」，保留该状态文件的其他所有键；只新增/更新声明项，不删除手动添加的服务
+- `claude-lab deploy settings` 与 `claude-lab switch <profile>` 都会触发 MCP 同步；`deploy --all` 因此一并生效
+- `switch` 在写入 `settings.json` 前兜底剥离 profile 中误写的 `mcpServers`；`--ephemeral` 输出同样不包含该键
+- `claude-lab status` 新增 MCP 同步状态核对，并对 `settings.json` 中残留的无效 `mcpServers` 键告警
+- `permissions.allow` 新增 `mcp__chrome-devtools__*` / `mcp__playwright__*`：MCP 服务真正生效后，浏览器工具调用不再逐条弹权限确认（与既有 `mcp__cdp__*` 放行风格一致）
+- 校验方式：`claude mcp get <name>` / `claude mcp list`；MCP 配置在下次启动会话时加载
+
 ## 2026-11-10
 
 - `vscode/settings.json` 的 `claudeCode.useTerminal` 由 `true` 改为 `false`：切换到 Claude Code 原生 UI 模式，`claude-vscode.*` 命令的快捷键（如 `ctrl+alt+n` 打开编辑器面板）才会生效

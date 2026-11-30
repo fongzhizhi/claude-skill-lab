@@ -2,6 +2,13 @@
 
 <!-- 记录配置使用过程中发现的问题与改进建议。 -->
 
+## 2026-11-30（mcpServers 无效）
+
+- 现象：`profiles/_base.json` 里配置了 `chrome-devtools` / `playwright`，`claude-lab deploy settings` 后 MCP 并没有安装；`claude mcp list` 显示无任何服务
+- 根因：这些定义被合并写入 `~/.claude/settings.json`，但 Claude Code 不读取该文件的 `mcpServers`（官方 settings schema 无此键，MCP 加载器也不读取）；user scope 的 MCP 存储位置是 `~/.claude.json` 顶层 `mcpServers`
+- 采纳：新增 `settings/mcp.json` 作为独立声明源（`_base.json` 中的 `mcpServers` 移除，避免被 profile 合并写进 settings.json）；`deploy settings` / `switch` 增加 `syncMcpServers()`，从 `mcp.json` 同步到 `~/.claude.json`；`switch` 兜底剥离 settings.json 中的死键；`status` 增加同步核对与旧键告警
+- 注意：`~/.claude.json` 同时承载 Claude Code 运行状态，同步只改 `mcpServers` 并原子替换；写入后需重启会话才加载 MCP
+
 ## 2026-11-10（VSCode 原生 UI 与快捷键）
 
 - 现象：`claudeCode.useTerminal: true` 时 Claude Code 走终端 UI，`claude-vscode.*` 命令的快捷键不生效；切到原生 UI（`false`）后 `ctrl+alt+n` 等绑定才可用

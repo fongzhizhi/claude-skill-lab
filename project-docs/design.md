@@ -8,6 +8,7 @@
 
 | 版本 | 日期       | 变更说明                                                                                                                                                                 |
 | ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| v2.4 | 2026-11-30 | 修复 MCP 配置无效问题：新增 `settings/mcp.json` 作为唯一声明源（原 `_base.json` 的 `mcpServers` 移除），因 Claude Code 不读取 `settings.json` 的 `mcpServers`，改由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层（user scope）；`switch` 兜底剥离 settings.json 中的死键，`status` 增加 MCP 同步核对。 |
 | v2.3 | 2026-11-10 | VSCode 配置接入同步命令：新增 `claude-lab vscode`（`--check`），将 `settings/vscode/*` 静态覆盖到平台对应的 VSCode User 目录；不并入 `deploy --all`，避免误覆盖编辑器本地配置。       |
 | v2.2 | 2026-11-03 | settings 模块接入 deploy：`settings/CLAUDE.md` 收编全局个人指令，`claude-lab deploy settings` 静态部署到 `~/.claude/CLAUDE.md`；`settings.json` 仍由 switch 管理。       |
 | v2.1 | 2026-08-11 | 新增 `docs/` 模块类型（参考文档 → `~/.claude/docs/`）；项目说明文档迁移至 `project-docs/`；新增 `rules/ts-standards` TS 规则模块（含 5 条规则与 docs 软依赖检查）。      |
@@ -331,6 +332,7 @@ settings/
 ├── settings.template.json   配置模板（占位符入仓）
 ├── settings.json            实际配置（含真实 Key，不入仓）
 ├── CLAUDE.md                全局个人指令
+├── mcp.json                 MCP 服务声明（user scope 同步源）
 ├── profiles/
 │   ├── _base.json           公共配置基座
 │   ├── deepseek.json
@@ -345,8 +347,9 @@ settings/
 
 1. **模板与实际分离**：`settings.template.json` 入仓（含占位符），`settings.json` 不入仓（`.gitignore`），由手动拷贝模板并填充真实 Key。
 2. **按通道分离**：`CLAUDE.md` 由 `deploy settings` 纯静态复制到 `~/.claude/CLAUDE.md`；`settings.json` 由 `switch` 合并 profiles 后写入。`deploy` 永久跳过 `settings.json`，避免模板占位符覆盖真实 token。
-3. **多模型配置用"基座 + 差异"**：`_base.json` 存公共配置，各模型文件只放差异字段。
-4. **`CLAUDE.md` 优先级**：全局 `~/.claude/CLAUDE.md` 与项目级 `./CLAUDE.md` 合并，项目级配置优先。
+3. **MCP 独立文件与通道**：Claude Code 不读取 `settings.json` 的 `mcpServers`（schema 无此键）；MCP 声明单独维护在 `settings/mcp.json`（结构同 `.mcp.json`），由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）；`switch` 兜底剥离 profile 中误写的 `mcpServers`。
+4. **多模型配置用"基座 + 差异"**：`_base.json` 存公共配置，各模型文件只放差异字段。
+5. **`CLAUDE.md` 优先级**：全局 `~/.claude/CLAUDE.md` 与项目级 `./CLAUDE.md` 合并，项目级配置优先。
 
 ### 部署通道
 
@@ -354,11 +357,12 @@ settings/
 | --- | --- | --- | --- |
 | `settings/CLAUDE.md` | `claude-lab deploy settings` / `deploy --all` | `~/.claude/CLAUDE.md` | 纯静态复制；`status` 做字节一致性检查；不提供 `remove` |
 | `settings/profiles/*.json` | `claude-lab switch <profile>` | 合并结果写入 `~/.claude/settings.json` | profile 本身不落盘 |
+| `settings/mcp.json` | `claude-lab deploy settings` / `switch` | `~/.claude.json` 顶层 `mcpServers`（user scope） | 独立声明源；`settings.json` 的 `mcpServers` 无效，`switch` 兜底剥离 |
 | `settings/settings.template.json` | 手动拷贝 | 仓库内 `settings/settings.json` | 不入仓，含真实 Key |
 | `settings/vscode/settings.json` | `claude-lab vscode` | `{VSCodeSettings}` | 纯静态覆盖，不做 JSONC 合并 |
 | `settings/vscode/keybindings.json` | `claude-lab vscode` | `{VSCodeKeybindings}` | 同上 |
 
-`deploy settings` 的部署白名单由 `lab/index.js` 的 `SETTINGS_DEPLOY_FILES` 维护，与顶层 `manifest.json` 的 `settings.files` 保持一致：v1 仅激活 `CLAUDE.md`，`settings.json` 永久排除，`profiles/*` 不落盘；`vscode/*` 由独立的 `claude-lab vscode` 同步，不进入 `deploy` 白名单，避免 `deploy --all` 误覆盖编辑器本地配置。
+`deploy settings` 的部署白名单由 `lab/index.js` 的 `SETTINGS_DEPLOY_FILES` 维护，与顶层 `manifest.json` 的 `settings.files` 保持一致：v1 仅激活 `CLAUDE.md`，`settings.json` 永久排除，`profiles/*` 不落盘；`vscode/*` 由独立的 `claude-lab vscode` 同步，不进入 `deploy` 白名单，避免 `deploy --all` 误覆盖编辑器本地配置。MCP 声明放在独立的 `settings/mcp.json`，不属于白名单复制，而是由 `syncMcpServers()` 写入 `~/.claude.json`（user scope）：合并而非全量替换，只增改仓库声明的服务，保留用户手动添加的服务。
 
 ### 多模型切换机制（Profile Merge）
 
@@ -367,7 +371,9 @@ settings/
 1. 读取 `settings/profiles/_base.json`
 2. 读取 `settings/profiles/<name>.json`
 3. 深度合并（`<name>.json` 覆盖 `_base.json` 同名字段）
-4. 将合并结果写入 `~/.claude/settings.json`
+4. 剥离 `mcpServers`（不是 settings.json 的合法键）
+5. 将合并结果写入 `~/.claude/settings.json`
+6. 调用 `syncMcpServers()`，把 `settings/mcp.json` 的 `mcpServers` 合并进 `~/.claude.json` 顶层
 
 **API Key 处理策略**：
 
@@ -420,9 +426,9 @@ CLI 只做四件事：**部署模块**、**管理配置**、**信息查询**、*
 | `lab status`                       | 显示本地已部署模块的状态                 |
 | `lab deploy [<type>/]<name>`       | 部署单模块或套件（必须带参）             |
 | `lab deploy suites/<name>`         | 显式部署聚合套件                         |
-| `lab deploy settings`              | 部署全局 `CLAUDE.md`（`settings.json` 归 switch） |
+| `lab deploy settings`              | 部署全局 `CLAUDE.md` 并同步 MCP 服务（`settings.json` 归 switch） |
 | `lab switch`                       | 列出所有可用 profile                     |
-| `lab switch <profile>`             | 切换模型配置                             |
+| `lab switch <profile>`             | 切换模型配置（同时同步 MCP 服务）        |
 | `lab switch <profile> --ephemeral` | 仅当前会话生效                           |
 | `lab remove [<type>/]<name>`       | 从 `~/.claude/` 中卸载已部署的模块或套件 |
 | `lab vscode`                       | 同步 `settings/vscode/*` 到本地 VSCode User 目录 |
@@ -504,9 +510,10 @@ lab deploy suites/openspec    # 显式部署套件
 1. 定位到 `settings/`
 2. 按 `SETTINGS_DEPLOY_FILES` 白名单逐个复制（当前仅 `CLAUDE.md`）
 3. `CLAUDE.md` → `~/.claude/CLAUDE.md`，直接覆盖
-4. 跳过 `settings.json`（由 `switch` 生成）与 `profiles/*`（不落盘）；`vscode/*` 由独立的 `lab vscode` 命令同步，不经过 `deploy`
+4. 调用 `syncMcpServers()`，把 `settings/mcp.json` 的 `mcpServers` 合并进 `~/.claude.json` 顶层（user scope）
+5. 跳过 `settings.json`（由 `switch` 生成）与 `profiles/*`（不落盘）；`vscode/*` 由独立的 `lab vscode` 命令同步，不经过 `deploy`
 
-`lab status` 对白名单文件做逐字节比较，本地与仓库不一致时报告漂移；`lab remove settings` 会被拒绝，因为 `~/.claude/CLAUDE.md` 与 `settings.json` 属于个人环境本体。
+`lab status` 对白名单文件做逐字节比较，本地与仓库不一致时报告漂移，并逐项核对 MCP 服务的同步状态；`settings.json` 残留无效 `mcpServers` 键时会告警。`lab remove settings` 会被拒绝，因为 `~/.claude/CLAUDE.md` 与 `settings.json` 属于个人环境本体。
 
 ### 覆盖策略
 
