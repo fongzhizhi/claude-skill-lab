@@ -823,11 +823,20 @@ function cmdStatus() {
           log(`  ⚠️  MCP ${name} - ${statePath} 无法解析，同步状态未知`);
           break;
         }
+        const config = declaredMcp[name] || {};
+        // lab 扩展字段 enabled:false 表示保留声明但不加载
+        if (config.enabled === false) {
+          log(
+            synced[name]
+              ? `  ⚠️  MCP ${name} - 已禁用但仍在 user scope（运行 deploy settings 清理）`
+              : `  ⏸ MCP ${name} - 已禁用（声明保留，未加载）`
+          );
+          continue;
+        }
+        const { enabled: _enabled, ...desired } = config;
         if (!synced[name]) {
           log(`  ❌ MCP ${name} - 未同步（运行 claude-lab deploy settings / switch）`);
-        } else if (
-          JSON.stringify(synced[name]) !== JSON.stringify(declaredMcp[name])
-        ) {
+        } else if (JSON.stringify(synced[name]) !== JSON.stringify(desired)) {
           log(`  ⚠️  MCP ${name} - 已同步但与仓库不一致（运行 deploy settings / switch 更新）`);
         } else {
           log(`  ✅ MCP ${name} - 已同步（user scope）`);
@@ -1109,13 +1118,32 @@ function syncMcpServers() {
     return;
   }
 
-  const declared = readDeclaredMcpServers();
+  const declaredAll = readDeclaredMcpServers();
   // 声明源存在但无效（缺 mcpServers / 类型错误）时跳过：
   // 不能把「无效」当成「声明为空」，否则会误删全部托管服务
-  if (declared === null) {
+  if (declaredAll === null) {
     log("  ⚠️  settings/mcp.json 缺少有效的 mcpServers 对象，已跳过 MCP 同步");
     return;
   }
+
+  // 支持 lab 扩展字段 enabled（默认 true）：enabled:false 的服务保留在 mcp.json，
+  // 但不写入 user scope，便于临时停用而不丢失配置。
+  // enabled 只用于声明，写入 ~/.claude.json 前剥离，避免污染运行配置。
+  const declared = {};
+  const disabledNames = [];
+  for (const [name, server] of Object.entries(declaredAll)) {
+    if (!server || typeof server !== "object" || Array.isArray(server)) {
+      declared[name] = server;
+      continue;
+    }
+    const { enabled, ...rest } = server;
+    if (enabled === false) {
+      disabledNames.push(name);
+    } else {
+      declared[name] = rest;
+    }
+  }
+
   const names = Object.keys(declared);
   const declaredSet = new Set(names);
 
@@ -1168,6 +1196,9 @@ function syncMcpServers() {
 
   writeManagedMcpNames(names);
 
+  if (disabledNames.length > 0) {
+    log(`  ⏸ MCP 服务已禁用（保留声明，不同步）: ${disabledNames.join(", ")}`);
+  }
   if (removed.length > 0) {
     log(`  🗑️  MCP 服务已从 user scope 移除: ${removed.join(", ")}`);
   }

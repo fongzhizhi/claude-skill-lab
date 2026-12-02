@@ -10,10 +10,14 @@
       ]
     },
     "playwright": {
+      "enabled": false,
       "command": "npx",
       "args": [
         "-y",
-        "@playwright/mcp@latest"
+        "@playwright/mcp@latest",
+        "--user-data-dir={HOME}/.cache/playwright-mcp/profile",
+        "--output-dir={HOME}/.cache/playwright-mcp/output",
+        "--output-max-size=104857600"
       ]
     }
   }
