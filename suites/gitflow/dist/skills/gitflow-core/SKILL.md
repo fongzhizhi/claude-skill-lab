@@ -1,7 +1,7 @@
 ---
 name: gitflow-core
 description: gitflow 套件的共享规则：唯一全局配置的读取与校验、操作仓库解析、环境链、工作区前置检查、多仓库改动检测（同名分支自动提交）、内嵌技能上下文、ONES 工单解析、分支命名与反解、环境提升的提交识别（只取源任务分支自有提交，排除源环境历史与目标环境已含/补丁等价提交，不依赖源环境合并状态）与受限 cherry-pick 冲突解决、历史任务分支清理（先列后删、删除前复核）、远端 URL 推导与 Git 安全边界。执行 /gitflow:start、/gitflow:sync、/gitflow:commit、/gitflow:merge、/gitflow:promote、/gitflow:clean 前必须先读取本技能；/gitflow:init 复用本文件的配置校验规则，并在首次初始化时自动探测环境链（全流程非交互）。单个命令只描述自身流程，通用规则以本文件为准。
-version: 0.6.1
+version: 0.6.2
 ---
 # gitflow-core
 
@@ -115,6 +115,8 @@ gitflow 只有一份配置：`~/.claude/gitflow.json`。
 ### 2.2 工作区
 
 适用：`/gitflow:start`、`/gitflow:sync`、`/gitflow:merge`、`/gitflow:promote`。`/gitflow:commit` 与 `/gitflow:clean` **不执行**本节检查——前者负责提交当前工作区改动；后者只读取分支引用并在用户明确指令后删除引用，不修改工作区。
+
+`/gitflow:start` 对 `--repos` 追加的兄弟仓库不套用本节停摆规则：工作区不干净只提醒（现有改动随切换带入新分支），由该命令流程继续创建并切换；仅当 checkout 因冲突失败时停摆。
 
 `/gitflow:promote` 对操作仓库的主工作区执行本节检查；`--repos` 追加的兄弟仓库使用系统临时目录中的独立 worktree，**不要求兄弟仓库主工作区干净**，也不会切换它。临时 worktree 本身必须是新建的干净目录。
 
@@ -370,8 +372,8 @@ git -C <root> rev-parse --abbrev-ref --symbolic-full-name '@{u}'
 
 - `git fetch --prune`
 - `git status` / `log` / `diff` / `rev-list` / `merge-base` / `ls-remote` / `rev-parse` / `cherry` / `for-each-ref` / `worktree list`
-- `git checkout --no-track -b`（仅操作仓库；`/gitflow:promote` 也用于主工作区的新提升分支）
-- `git branch --no-track <branch> <remote>/<env-branch>`（仅 `/gitflow:start --repos` 为兄弟仓库创建对齐分支，或 `/gitflow:promote` 为兄弟仓库创建提升分支；**不切换**兄弟仓库主工作区）
+- `git checkout --no-track -b`（仅操作仓库；`/gitflow:start --repos` 也用于创建并切换到兄弟仓库的对齐分支；`/gitflow:promote` 也用于主工作区的新提升分支）
+- `git branch --no-track <branch> <remote>/<env-branch>`（仅 `/gitflow:promote` 为兄弟仓库创建提升分支；**不切换**兄弟仓库主工作区，改用临时 worktree）
 - `git worktree add <dir> <branch>` / `git worktree remove <dir>`（仅 `/gitflow:promote` 的兄弟仓库；`remove` 不加 `--force`）
 - `git merge --no-edit <env-branch>`（仅 `/gitflow:sync`）
 - `git cherry-pick <sha>`（仅 `/gitflow:promote`，按命令解析出的提交清单逐个执行）
@@ -390,7 +392,7 @@ git -C <root> rev-parse --abbrev-ref --symbolic-full-name '@{u}'
 - `git reset --hard`、`git clean`、`git checkout -- .`
 - `git rebase`、`git commit --amend`
 - `git branch -D`、删除远端分支（唯一例外：`/gitflow:clean` 在用户回复明确删除指令后，且只删除已列出的候选；不删除清单外分支、保护分支、当前分支或检出中的分支）
-- `git checkout` / `git switch` 其他仓库的工作分支（对齐分支用 `git branch` 创建，不切换）
+- `git checkout` / `git switch` 其他仓库的工作分支（例外：`/gitflow:start --repos` 显式列出的对齐仓库，用于创建并切换对齐分支；`/gitflow:promote` 的兄弟仓库改用临时 worktree）
 - `git stash pop/drop`（`push` 也仅在用户选择后）
 - `git merge --abort` / `git cherry-pick --abort` / `git cherry-pick --skip`（冲突时先报告，是否 abort/skip 由用户决定）
 - `--no-verify` 跳过 hooks
@@ -529,7 +531,7 @@ awk '/^<<<<<<< /{f=1} f{n++} /^>>>>>>> /{f=0} END{print n+0}' <file>
 - 下一步: <建议命令或操作>
 ```
 
-`/gitflow:start --repos` 额外输出对齐仓库表（仓库、分支、是否新建）。停摆时必须说明“发生了什么、哪些动作没有执行、可选方案”，不把异常包装成成功。
+`/gitflow:start --repos` 额外输出对齐仓库表（仓库、分支、是否新建、是否已切换）。停摆时必须说明“发生了什么、哪些动作没有执行、可选方案”，不把异常包装成成功。
 
 **MR 链接**：`/gitflow:merge`、`/gitflow:promote` 输出 MR 时，URL 必须**单独一行、只输出原始链接**。可以保留单独一行的 `MR:` 标签，但 URL 所在行不得拼接中文、全角括号、`（已创建）` 等说明文字——终端/浏览器会把紧邻字符并入链接，导致打不开。
 
