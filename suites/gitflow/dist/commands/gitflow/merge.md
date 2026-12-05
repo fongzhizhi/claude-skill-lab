@@ -8,6 +8,8 @@ category: git
 为当前任务分支创建合入环境分支的 MR，并在创建前做只读冲突预检。**执行前必须先读取 `~/.claude/skills/gitflow-core/SKILL.md`**。
 
 > 本命令只创建“任务分支 → 所属环境”的 MR。环境链提升（如 4.1 → dev）由 `/gitflow:promote` 完成：从目标环境新建任务分支、cherry-pick 原提交后再创建 MR，不在本命令内自动执行。
+>
+> `/gitflow:deliver` 的合入阶段与各级提升 MR 复用本命令第 6-15 步；目标环境、`<root>`（可能是提升 worktree）与 `{{merge_type}}` 由 deliver 传入。
 
 ## 参数
 

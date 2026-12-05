@@ -84,13 +84,24 @@ heep:ones.lceda.com/project/#team/TkSb58GQ/issue/PRO-159115
     git -C <root> checkout --no-track -b <branch> <remote>/<env-branch>
     ```
 
-12. **确认上游为空**：
+12. **确认上游为空并记录任务分支基线**：
 
     ```bash
     git -C <root> rev-parse --abbrev-ref --symbolic-full-name '@{u}'
     ```
 
     预期失败（无上游）。若意外存在上游 → 停摆报告，不自动 `--unset-upstream`。
+
+    上游为空后，写入任务分支基线，供 `/gitflow:promote`、`/gitflow:deliver` 识别本任务自有提交：
+
+    ```bash
+    BASE=$(git -C <root> rev-parse <remote>/<env-branch>)
+    git -C <root> config branch.<branch>.gitflowBase "$BASE"
+    ```
+
+    - 只在新创建分支时写入；复用已有分支不覆盖既有基线
+    - `--branch` 指定的自定义分支同样写入
+    - 基线与本地 Git 配置绑定，不属于 `~/.claude/gitflow.json`
 
 13. **为兄弟仓库创建并切换对齐分支**（仅当指定 `--repos`）：
 
@@ -122,13 +133,15 @@ heep:ones.lceda.com/project/#team/TkSb58GQ/issue/PRO-159115
        git -C <sibling-root> checkout --no-track -b <branch> <remote>/<sibling-env-branch>
        ```
 
-    8. 确认新分支上游为空：
+    8. 确认新分支上游为空，并记录任务分支基线：
 
        ```bash
        git -C <sibling-root> rev-parse --abbrev-ref --symbolic-full-name '<branch>@{u}'
+       BASE=$(git -C <sibling-root> rev-parse <remote>/<sibling-env-branch>)
+       git -C <sibling-root> config branch.<branch>.gitflowBase "$BASE"
        ```
 
-       预期失败（无上游）；意外存在上游 → 停摆报告。checkout 失败（工作区改动与切换冲突等）→ 停摆，报告该仓库原始错误与已完成切换的仓库，不 stash、不强制切换。
+       预期失败（无上游）；意外存在上游 → 停摆报告。checkout 失败（工作区改动与切换冲突等）→ 停摆，报告该仓库原始错误与已完成切换的仓库，不 stash、不强制切换。只在新创建分支时写入基线；复用已有分支不覆盖。
 
     > 兄弟仓库创建后**直接切换**，使多个仓库立即处于同一任务分支，无需等到真正开始开发再切。切换不会丢弃原有未提交改动（git 会尽量带入新分支），只有改动与切换目标冲突时才失败并停摆；不得为让切换成功而 stash、reset 或覆盖。
 

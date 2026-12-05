@@ -2,6 +2,33 @@
 
 <!-- 记录 suites/gitflow/ 的每次变更。 -->
 
+## v0.7.0（2026-12-05）
+
+### 新增
+
+- 新增 `/gitflow:deliver`：一键串联 commit → merge（任务分支 → 所属环境）→ promote（逐级提升到目标环境），最终统一输出所有 MR
+- 自动跳过：无未提交改动跳过 commit（有未推送提交只补 push）；任务提交已在源环境（祖先或 patch 等价）或已有打开 MR 跳过 merge；源环境已在 `active` 链顶跳过全部 promote；某一级目标已含本任务提交跳过该级
+- 已有打开 MR 的提升阶段不直接跳过：记录链接后校验提升分支是否包含全部预期提交，缺少时继续 cherry-pick 并 push，MR 自动更新
+- 未指定目标环境时缺省提升到 `active` 链顶；显式指定时经过源环境与目标之间的每一级 `active` 环境，每级都建 MR，不跳过中间环境；目标等于源环境时只做 commit + merge
+- 每个环境独立从目标环境新建提升分支，直接 cherry-pick 原始任务分支自有提交，不基于上一级提升分支继续 pick
+- 所有提升阶段使用临时 worktree（包括操作仓库），主工作区始终保持在任务分支；续接时复用上次遗留的 `gitflow-deliver-*` worktree
+- 任一阶段异常停摆，报告已完成/未执行/保留的 worktree 与恢复方式；修复后重跑同一条命令，已完成阶段按 Git/glab 状态自动跳过；支持 `--dry-run`
+- 多仓库默认纳入当前检出同一任务分支的全部配置仓库；`--repo` 只处理指定仓库，`--repos <a,b,c|all>` 追加/限定
+- 只创建 MR，不调用 `glab mr merge/approve/close`；MR 合并仍由人完成
+
+### 修复
+
+- 引入任务分支基线 `branch.<branch>.gitflowBase`：修复源环境 MR 合并后，v0.6.1 的 `--not <源环境分支>` 把任务提交误判为源环境历史、提升清单为空的问题
+- `/gitflow:start` 创建任务分支（含 `--repos` 对齐仓库）时记录来源环境分支 tip；`/gitflow:promote`、`/gitflow:deliver` 创建提升分支时记录目标环境分支 tip
+- promote/deliver 默认清单改为基线 + `--first-parent`，排除基线之前的历史与 sync 带入的环境历史；旧分支首次使用且尚未合入源环境时自动记录基线，已合入时尝试从源环境最早的 merge 提交恢复，无法恢复（如 fast-forward）则停摆而不是静默跳过
+
+### 变更
+
+- gitflow-core 升级到 0.7.0：新增 deliver 的参与仓库解析、源/目标环境与提升路径、每级独立提升、worktree 续接、失败语义、MR 汇总输出与安全边界；审核人解析、冲突解决、允许操作与提交阶段上下文补充 deliver
+- `/gitflow:commit`、`/gitflow:merge`、`/gitflow:promote` 增加与 deliver 的复用说明
+- 套件 README 增加「一键交付」章节、命令表、使用示例、多仓库与边界说明；设计新增决策 29，已知限制更新；配置参考补充 deliver 的链式提升说明
+- manifest 与 gitflow-core 版本升到 0.7.0
+
 ## v0.6.2（2026-12-03）
 
 ### 行为变化

@@ -1,6 +1,6 @@
 # gitflow
 
-> AI 执行 Git 环境分支工作流的套件：生成配置、创建任务分支、同步、提交、创建 MR、环境提升、清理历史分支，正常流程自动跑，异常一律停摆交给人。
+> AI 执行 Git 环境分支工作流的套件：生成配置、创建任务分支、同步、提交、创建 MR、环境提升、一键交付、清理历史分支，正常流程自动跑，异常一律停摆交给人。
 
 环境分支（`dev` / `4.1` / `3.2` / ...）长期存在、只通过 MR 合入；每个任务从所属环境拉出 `{user}/{feat|fix}/{version}-{ticket}` 任务分支，开发完成后合回该环境。`gitflow` 把这条链路上的重复操作交给 AI，把需要业务判断的异常留给人。
 
@@ -15,20 +15,21 @@
 | 命令 | `/gitflow:sync` | 把所属环境分支的最新改动合入当前任务分支（fetch → 比较 → merge）；冲突时可在限额内由 AI 尝试解决，确认后提交，否则停摆 |
 | 命令 | `/gitflow:commit` | `git add -A` → mojibake-fixer → format-keeper → `git add -A` → commit-draft → commit → push；其他仓库与当前分支同名时自动提交同一任务，不同分支的改动忽略 |
 | 命令 | `/gitflow:merge` | fetch 后校验推送状态 → `merge-tree` 冲突预检（注明快照）→ 按命令行/仓库配置/全局配置解析审核人 → 用 glab 创建合入所属环境的 MR |
-| 命令 | `/gitflow:promote` | 把任务分支的改动提升到更高环境，**不要求源分支已合入源环境**：以**源任务分支自有提交**（本轮 `/gitflow:start` 之后新增，排除源环境历史与目标环境已含/补丁等价提交）作为 cherry-pick 清单（`--commits` 可覆盖）→ 从目标环境新建任务分支 → 逐一 cherry-pick（限额内自动解决冲突，无法解决则停摆）→ 推送并按 `/gitflow:merge` 创建 MR；`--repos` 逐仓库处理，兄弟仓库用临时 worktree |
+| 命令 | `/gitflow:promote` | 把任务分支的改动提升到更高环境，**不要求源分支已合入源环境**：以**源任务分支自有提交**（本轮 `/gitflow:start` 之后新增；以任务分支基线排除基线历史与 sync 带入的环境历史，再排除目标环境已含/补丁等价提交）作为 cherry-pick 清单（`--commits` 可覆盖）→ 从目标环境新建任务分支 → 逐一 cherry-pick（限额内自动解决冲突，无法解决则停摆）→ 推送并按 `/gitflow:merge` 创建 MR；`--repos` 逐仓库处理，兄弟仓库用临时 worktree |
+| 命令 | `/gitflow:deliver` | 一键交付：按需 commit → 创建任务分支合入源环境的 MR → 按环境链逐级提升并创建 MR。自动跳过无改动、已合入、源环境已在链顶或目标已含本任务提交的阶段；已有打开 MR 时复用链接并校验/补齐分支。任一阶段异常停摆，修复后重跑同一条命令即可续接。默认纳入当前检出同一任务分支的仓库；每个环境独立建提升分支，全部提升阶段使用临时 worktree，主工作区保持在任务分支。只创建 MR，不自动合并 MR |
 | 命令 | `/gitflow:clean` | 按用户名前缀扫描历史任务分支：最后提交早于 `--days`（默认 30 天）的本地/远端分支列成候选（含最后提交时间与摘要），**第一阶段只列不删**；用户明确回复“全部删除 / 保留 N / 只删 N / 只删本地或远端”后才删除，删除前复核 SHA，分支更新或消失则跳过；`--repo` / `--repos` 逐仓库扫描 |
-| 技能 | `gitflow-core` | 共享规则：配置、操作仓库、环境链、前置检查、多仓库检测、ONES 解析、分支命名、远端 URL 推导、安全边界 |
+| 技能 | `gitflow-core` | 共享规则：配置、操作仓库、环境链、前置检查、多仓库检测、ONES 解析、分支命名、环境提升、一键交付编排、远端 URL 推导、安全边界 |
 | 文档 | `gitflow-config` | 配置参考（部署到 `~/.claude/docs/`，按需引用） |
 
 ## 前置依赖
 
 | 依赖 | 说明 |
 | --- | --- |
-| Git ≥ 2.38 | `/gitflow:merge` 使用新版 `git merge-tree --write-tree` 做只读冲突预检 |
-| `format-keeper` 技能 | `/gitflow:commit` 的格式化步骤；未部署时 commit 停摆 |
-| `mojibake-fixer` 命令 | `/gitflow:commit` 的乱码检查步骤；未部署时 commit 停摆 |
-| `commit-draft` 命令 | `/gitflow:commit` 生成提交信息；未部署时 commit 停摆 |
-| `glab`（可选） | `/gitflow:merge` 自动创建 MR；自建 GitLab 需 `glab auth login --hostname <内网域名>` 或设置 `GITLAB_HOST`。不可用时停摆并给出手动创建入口与完整标题/描述 |
+| Git ≥ 2.38 | `/gitflow:merge`、`/gitflow:promote`、`/gitflow:deliver` 使用新版 `git merge-tree --write-tree` 做只读冲突预检 |
+| `format-keeper` 技能 | `/gitflow:commit` 与 `/gitflow:deliver` 提交阶段的格式化步骤；未部署时停摆 |
+| `mojibake-fixer` 命令 | `/gitflow:commit` 与 `/gitflow:deliver` 提交阶段的乱码检查步骤；未部署时停摆 |
+| `commit-draft` 命令 | `/gitflow:commit` 与 `/gitflow:deliver` 提交阶段生成提交信息；未部署时停摆 |
+| `glab`（可选） | `/gitflow:merge`、`/gitflow:promote`、`/gitflow:deliver` 创建 MR 与检查已有 MR；自建 GitLab 需 `glab auth login --hostname <内网域名>` 或设置 `GITLAB_HOST`。不可用时停摆并给出手动创建入口与完整标题/描述 |
 
 `ones-parser` 技能可选：已部署时优先使用其解析规则，否则使用 `gitflow-core` 内置规则。
 
@@ -98,7 +99,7 @@ claude-lab deploy gitflow          # 或 claude-lab deploy suites/gitflow
 
 部署后：
 
-- 7 个命令 → `~/.claude/commands/gitflow/*.md`（调用为 `/gitflow:init` 等）
+- 8 个命令 → `~/.claude/commands/gitflow/*.md`（调用为 `/gitflow:init` 等）
 - 共享技能 → `~/.claude/skills/gitflow-core/SKILL.md`
 - 配置参考 → `~/.claude/docs/gitflow-config.md`
 
@@ -129,6 +130,13 @@ heep:ones.lceda.com/project/#team/TkSb58GQ/issue/PRO-159115
 /gitflow:promote dev --repos all --dry-run
 /gitflow:promote dev --commits 3a1b2c3..9f8e7d6
 
+/gitflow:deliver
+/gitflow:deliver dev
+/gitflow:deliver 4.1
+/gitflow:deliver --repos pro-pcb,pro-api
+/gitflow:deliver dev --reviewer @zhangsan
+/gitflow:deliver --dry-run
+
 /gitflow:clean
 /gitflow:clean --days 14
 /gitflow:clean --days 30 --repo pro-pcb
@@ -145,19 +153,54 @@ heep:ones.lceda.com/project/#team/TkSb58GQ/issue/PRO-159115
 - 任务分支从**所属环境**拉出，只合回该环境
 - 未指定环境 → `default_env`（链式顶端，通常 `dev`）
 - `/gitflow:sync` 的方向是**环境分支 → 任务分支**：把所属环境的最新改动合入任务分支
-- 环境之间的提升用 `/gitflow:promote`：从目标环境新建任务分支 → cherry-pick 本任务提交（不含源环境历史）→ 再走 `/gitflow:merge`；每次提升使用独立分支，源环境 MR 未合并也可以直接提升，两侧合入互不阻塞
+- 环境之间的提升用 `/gitflow:promote`：从目标环境新建任务分支 → cherry-pick 本任务提交（以任务分支基线排除基线历史与 sync 带入的环境历史）→ 再走 `/gitflow:merge`；每次提升使用独立分支，源环境 MR 未合并也可以直接提升，两侧合入互不阻塞
+- 想一次完成 commit → merge → 逐级 promote 时用 `/gitflow:deliver`：自动判断哪些阶段可以跳过，异常停摆，修复后重跑续接；最终统一输出所有 MR
 
 ### 环境提升
 
 运行 `/gitflow:promote [环境]` 把当前任务分支的改动提升到更高环境，**不要求源环境 MR 已合并**：
 
 1. **确定源/目标**：源环境取自当前任务分支的 `{version}`；目标缺省为 `chain` 中源环境之后的第一个 `active` 环境，也可显式指定（跳过中间环境会警告）
-2. **生成提交清单**：取源任务分支 tip（本地/远端较新者，分叉则停摆），用 `git rev-list --reverse --no-merges --right-only --cherry-pick <remote>/<目标环境分支>...<source-tip> --not <remote>/<源环境分支>` 得到**源任务分支自有提交**（本轮 `/gitflow:start` 之后新增）：`--not <remote>/<源环境分支>` 排除源环境历史——即使 4.1 与 dev 长期分叉，4.1 上那批历史提交也不会进入清单；`--cherry-pick` 排除目标环境已有补丁等价提交。`--commits <base>..<head>` 或单个 `<sha>` 可覆盖，覆盖后同样跳过源环境历史与目标环境已含项。该规则不检查源环境 MR 的 merge/squash 状态——源环境 MR 未合并、已合并、squash、rebase、fast-forward 都适用；范围只有这一种判定方式，**不因清单较大而询问“按什么范围执行”**
+2. **生成提交清单**：取源任务分支 tip（本地/远端较新者，分叉则停摆），按**任务分支基线** `branch.<branch>.gitflowBase` 生成 `git rev-list --reverse --no-merges --first-parent --cherry-pick --right-only <remote>/<目标环境分支>...<source-tip> --not <base>`，得到**源任务分支自有提交**（本轮 `/gitflow:start` 之后新增）：基线由 `/gitflow:start` 创建分支时记录；旧分支首次使用时若尚未合入源环境则自动记录当前源环境 tip，已合入则尝试从源环境最早的 merge 提交恢复，无法恢复（如 fast-forward）则停摆。`--first-parent` 沿任务分支第一父链取提交，排除基线之前的历史与 `/gitflow:sync` 带入的环境历史；`--cherry-pick` 排除目标环境已有补丁等价提交。`--commits <base>..<head>` 或单个 `<sha>` 可覆盖，基线可用时排除基线之前的历史，目标环境已含项始终排除。基线可用时，该规则不检查源环境 MR 的 merge/squash 状态——源环境 MR 未合并、已合并、squash、rebase、fast-forward 都适用；基线缺失且首次使用时源分支已合入（尤其 fast-forward）会停摆，需要先记录基线或用 `--commits`。范围只有这一种判定方式，**不因清单较大而询问“按什么范围执行”**
 3. **新建提升分支**：按 `branch_pattern` 把 `{version}` 换成目标环境，从 `<remote>/<目标环境分支>` 创建并 `--no-track`；源分支与目标分支都保持不动
 4. **逐一 cherry-pick**：从旧到新重放提交；冲突在 core §5.5 限额内自动解决并 `--continue`，超出限额或非冲突失败则停摆并保留现场
 5. **创建 MR**：推送提升分支后按 `/gitflow:merge` 的流程创建目标 MR，`merge_type` 记为“链式同步”或“用户指定”；输出的 MR 链接单独一行，只给原始 URL
 
-已存在于目标环境、补丁等价或属于源环境历史的提交会跳过；清单为空视为该仓库没有可提升内容；`--dry-run` 只输出提交清单与分支计划。多仓库提升用 `--repos <a,b,c|all>` 显式列出，兄弟仓库在临时 worktree 中处理、不切换主工作区；不因为检出同名分支就自动提升。一个仓库失败不阻断其他仓库。
+已存在于目标环境、补丁等价或属于基线之前历史的提交会跳过；清单为空视为该仓库没有可提升内容；`--dry-run` 只输出提交清单与分支计划。多仓库提升用 `--repos <a,b,c|all>` 显式列出，兄弟仓库在临时 worktree 中处理、不切换主工作区；不因为检出同名分支就自动提升。一个仓库失败不阻断其他仓库。
+
+### 一键交付
+
+`/gitflow:deliver [目标环境]` 把当前任务的交付链一次跑完：
+
+```text
+commit → merge（任务分支 → 所属环境）→ promote（逐级提升到目标环境）
+```
+
+**只创建 MR，不自动合并 MR。** MR 的 review 与合并仍由人完成；`deliver` 不会调用 `glab mr merge`。
+
+自动判断：
+
+| 阶段 | 跳过条件 |
+| --- | --- |
+| commit | 参与仓库都没有未提交改动；有未推送提交时只补 push |
+| merge | 本任务提交已在源环境（祖先或补丁等价，覆盖 squash），或已有打开的 MR |
+| promote 某一级 | 该目标环境已包含本任务提交；该级已有打开 MR 时复用链接并校验/补齐分支，不直接跳过 |
+| promote 整体 | 源环境已经是 `active` 链顶 |
+
+- **目标环境**：缺省为 `active` 链顶；显式指定时必须不低于源环境。提升路径经过源环境与目标之间的每一级 `active` 环境，**每级都建 MR，不跳过中间环境**；目标等于源环境时只做 commit + merge
+- **每个环境独立建提升分支**：从该目标环境新建分支，直接 cherry-pick 原始任务分支自有提交；不基于上一级提升分支继续 pick，某一级失败/已完成不会影响其他级
+- **任务分支基线**：`/gitflow:start` 创建分支时记录 `branch.<branch>.gitflowBase`；旧分支首次使用时自动记录或从 merge 提交恢复。源环境 MR 合并后再重跑仍能识别本任务提交，不会把任务提交当成源环境历史跳过
+- **提升阶段全部使用临时 worktree**：包括操作仓库；主工作区始终保持在任务分支，不被切到提升分支
+- **多仓库**：默认自动纳入当前检出同一任务分支的全部配置仓库；`--repo` 只处理指定仓库，`--repos <a,b,c|all>` 追加/限定。显式列出的仓库未检出任务分支时停摆，不自动切换
+- **失败即停**：任一仓库或任一阶段异常（冲突超限、glab 不可用、审核人失败、推送被拒、分支内容不符等）立即停摆，报告已完成/未执行/保留的 worktree 与恢复方式；修复后重跑同一条命令，已完成阶段自动跳过
+- `--dry-run` 只输出计划、各环境提交清单与已有 MR，不做任何写操作
+
+```text
+/gitflow:deliver                 # commit → 合入源环境 → 逐级提升到链顶
+/gitflow:deliver dev             # 同上，目标明确为 dev
+/gitflow:deliver 4.1             # 只提升到 4.1（经过中间 active 环境）
+/gitflow:deliver --dry-run       # 只预览
+```
 
 ### 历史分支清理
 
@@ -171,13 +214,13 @@ heep:ones.lceda.com/project/#team/TkSb58GQ/issue/PRO-159115
 
 ### 审核人
 
-审核人按**仓库**配置：`repos.<name>.reviewers`，全局回退 `mr.reviewers`。`/gitflow:merge` 的解析顺序为命令行 `--reviewer` → 仓库配置 → 全局配置 → 空；`--no-reviewer` 强制置空，仓库级 `[]` 表示显式不指定、不回退。
+审核人按**仓库**配置：`repos.<name>.reviewers`，全局回退 `mr.reviewers`。`/gitflow:merge`、`/gitflow:promote`、`/gitflow:deliver` 的解析顺序为命令行 `--reviewer` → 仓库配置 → 全局配置 → 空；`--no-reviewer` 强制置空，仓库级 `[]` 表示显式不指定、不回退。
 
 `/gitflow:init` 在字段缺失时自动推断：读取默认环境分支最近 10 条 merge 提交，按作者邮箱计数取第一名，不排除自己或 bot，不覆盖已有配置，不弹确认。推断结果在最终摘要中列出；不符合实际分工时直接编辑配置，删除该字段可重新推断。
 
 ### MR 描述
 
-`/gitflow:merge` 优先复用仓库的 `.gitlab/merge_request_templates/cross-version.md`；无模板时使用默认结构：关联工单、变更说明、合并链路、自测情况。
+`/gitflow:merge` 优先复用仓库的 `.gitlab/merge_request_templates/cross-version.md`；无模板时使用默认结构：关联工单、变更说明、合并链路、自测情况。`/gitflow:promote` 与 `/gitflow:deliver` 创建的 MR 复用同一套模板与填充规则。
 
 - 关联工单有链接时写成可点击的 `[单号 标题](链接)`，不再把标题和链接拆成两行纯文本
 - 合并链路每行之间留空行，避免 GitLab 把源分支/目标分支/合并类型渲染成同一段
@@ -193,7 +236,7 @@ heep:ones.lceda.com/project/#team/TkSb58GQ/issue/PRO-159115
 2. **保持冲突，手动解决**：解决后 `git add <文件>` + `git commit --no-edit` 完成合并，再运行 `/gitflow:sync` 推送
 3. **放弃本次合并**：`git merge --abort`，需明确确认
 
-`/gitflow:promote` 的 cherry-pick 冲突使用同一套限额，但**不逐次询问**：限额内自动解决并 `cherry-pick --continue`，记录解决摘要；超出限额、非冲突失败或空提交则停摆该仓库并保留现场。base 取被 pick 提交的父提交，ours 为提升分支，theirs 为该提交。
+`/gitflow:promote` 与 `/gitflow:deliver` 提升阶段的 cherry-pick 冲突使用同一套限额，但**不逐次询问**：限额内自动解决并 `cherry-pick --continue`，记录解决摘要；超出限额、非冲突失败或空提交则停摆该仓库并保留现场。base 取被 pick 提交的父提交，ours 为提升分支，theirs 为该提交。
 
 锁文件、生成物、二进制、敏感文件、子模块、增删/改删冲突一律不自动处理，直接停摆。`/gitflow:merge` 仍只做 `merge-tree` 只读预检，不碰工作区。
 
@@ -213,13 +256,13 @@ git add -A → mojibake-fixer → format-keeper → git add -A
 ## 多仓库协同
 
 1. **任务跨仓库时的分支准备**：开发中 AI 判断本次任务还需要修改其他仓库时，先用 `/gitflow:start <单号> --repo <仓库名> --branch <当前任务分支名>` 在对应仓库创建并切换同名对齐分支，再修改文件。只对本次任务确认要改的仓库执行，不依据工作区改动反推任务归属。
-2. **多仓库改动检测（默认开启，不打断）**：在配置了多个 `repos` 的工作区，`/gitflow:commit`、`/gitflow:sync`、`/gitflow:merge` 开头会扫描其他仓库。以**当前分支名**判断任务归属：
+2. **多仓库改动检测（默认开启，不打断）**：在配置了多个 `repos` 的工作区，`/gitflow:commit`、`/gitflow:sync`、`/gitflow:merge`、`/gitflow:deliver` 开头会扫描其他仓库。以**当前分支名**判断任务归属：
    - 其他仓库检出**同名任务分支且有未提交改动** → 视为同一任务。`/gitflow:commit`（缺省、未传 `--repo`）会在当前仓库完成后，按下述相同流水线自动提交并推送这些仓库；`/gitflow:sync`、`/gitflow:merge` 只提示“有未提交改动，未处理”，不阻断
    - 其他仓库在**不同分支**上的改动 → 一律忽略，不提示确认、不提交、不切换
    - 同名分支未检出（仅存在分支引用）或处于 detached/merge 等状态 → 不自动处理，记录在结果中
    - 显式 `--repo <name>` → 只处理指定仓库，不自动提交兄弟仓库
-3. **`--repo <name>`**：显式操作配置中的某个兄弟仓库（内部用 `git -C`），不切换目录；六个执行命令都支持。commit 的内嵌技能（format-keeper / mojibake-fixer / commit-draft）按 core §2.6 继承操作仓库上下文，不会作用到会话当前仓库。
-4. **`--repos <a,b,c|all>`**：`/gitflow:start` 为兄弟仓库创建并切换同名对齐任务分支（同环境、同单号），多仓库立即处于同一任务分支；`/gitflow:promote` 依次提升指定仓库，兄弟仓库用临时 worktree 处理，不切换主工作区；`/gitflow:clean` 追加扫描指定仓库的历史分支。兄弟仓库工作区不干净只提醒（改动随切换带入新分支），不阻断；checkout 因冲突失败时停摆。
+3. **`--repo <name>`**：显式操作配置中的某个兄弟仓库（内部用 `git -C`），不切换目录；七个执行命令都支持。commit 的内嵌技能（format-keeper / mojibake-fixer / commit-draft）按 core §2.6 继承操作仓库上下文，不会作用到会话当前仓库。
+4. **`--repos <a,b,c|all>`**：`/gitflow:start` 为兄弟仓库创建并切换同名对齐任务分支（同环境、同单号），多仓库立即处于同一任务分支；`/gitflow:promote` 依次提升指定仓库，兄弟仓库用临时 worktree 处理，不切换主工作区；`/gitflow:deliver` 默认自动纳入所有当前检出同一任务分支的仓库，也可用 `--repos` 追加/限定；`/gitflow:clean` 追加扫描指定仓库的历史分支。兄弟仓库工作区不干净只提醒（改动随切换带入新分支），不阻断；checkout 因冲突失败时停摆。
 
 多仓库的改动靠工单号关联：各仓库分支名包含同一单号，MR 描述中引用同一工单。
 
@@ -227,12 +270,16 @@ git add -A → mojibake-fixer → format-keeper → git add -A
 
 ## 边界
 
-- **冲突处理有明确边界**：`/gitflow:sync` 冲突由用户选择，限额内解决后确认才提交；`/gitflow:promote` 在同样限额内自动解决 cherry-pick 冲突并继续，超出限额即停摆并保留现场；`/gitflow:merge` 只做 `merge-tree` 预检，不碰工作区
+- **冲突处理有明确边界**：`/gitflow:sync` 冲突由用户选择，限额内解决后确认才提交；`/gitflow:promote`、`/gitflow:deliver` 的提升阶段在同样限额内自动解决 cherry-pick 冲突并继续，超出限额即停摆并保留现场；`/gitflow:merge` 只做 `merge-tree` 预检，不碰工作区
+- **只创建 MR，不合并 MR**：`/gitflow:merge`、`/gitflow:promote`、`/gitflow:deliver` 都不调用 `glab mr merge`/`approve`/`close`，MR 的 review 与合并由人完成
+- **deliver 失败即停**：任一仓库或阶段异常停摆整个命令，不继续后续仓库/层级；已创建的 MR 保留，提升 worktree 保留现场，修复后重跑续接
+- **deliver 提升不切换主工作区**：所有提升阶段使用临时 worktree（包括操作仓库），主工作区保持在任务分支
+- **deliver 不等待 MR 合并**：一次生成各级 MR；低层级 MR 被关闭、修改或长期不合并时，高层级 MR 不会自动撤回或更新，需要人工处理
 - **不直接提交保护分支**：环境分支、`main`/`master`、配置的 `protected` 一律拒绝；`/gitflow:promote` 只操作新建的提升分支
 - **不执行破坏性操作**：`reset --hard`、`clean`、`rebase`、`force push`、`--amend`、`cherry-pick --abort/--skip` 均需用户明确要求（当前版本不提供）；分支删除只由 `/gitflow:clean` 在用户明确指令后执行，且只删除已列出的候选
 - **分支清理先列后删**：`/gitflow:clean` 第一阶段不删除任何分支；不检查 MR 状态，不删除清单外分支、保护分支、当前分支或检出中的分支；删除前复核 SHA，分支更新或消失即跳过
 - **不猜测异常**：配置缺失、工单/环境/类型不确定、`--commits` 非法或提交清单为空、glab 不可用、状态与预期不符 → 停摆询问；例外是 `/gitflow:init`，按推荐方案自动处理并在摘要告知
-- **不隐式操作其他仓库（commit 同任务除外）**：跨仓库写操作默认必须显式 `--repo`/`--repos`；`/gitflow:promote` 尤其不依据同名分支自动提升兄弟仓库。唯一例外是 `/gitflow:commit` 缺省模式下，对**当前检出分支与操作仓库完全相同**且存在未提交改动的兄弟仓库自动执行同一提交流水线——这是用户明确要求的“同名分支=同一任务”规则。不同分支、未检出同名分支或状态不安全的仓库一律不处理，也不切换工作区
+- **不隐式操作其他仓库（commit / deliver 同任务除外）**：跨仓库写操作默认必须显式 `--repo`/`--repos`；`/gitflow:promote` 尤其不依据同名分支自动提升兄弟仓库。例外：① `/gitflow:commit` 缺省模式对**当前检出分支与操作仓库完全相同**且存在未提交改动的兄弟仓库自动执行同一提交流水线；② `/gitflow:deliver` 缺省模式对**当前检出同一任务分支**的兄弟仓库执行整条交付链——这是用户显式运行任务级编排，且不切换主工作区。不同分支、未检出同名分支或状态不安全的仓库一律不处理，也不切换工作区
 
 ## 相关
 

@@ -233,8 +233,11 @@ gitflow 只有一份配置：
 - 任务分支从**所属环境**拉出，开发完成后只合回该环境
 - `/gitflow:sync` 的方向是**环境分支 → 任务分支**（把环境最新改动合入任务分支）
 - 环境之间的提升按 `chain` 顺序逐级进行：`/gitflow:promote [环境]` 缺省取源环境之后的第一个 `active` 环境，显式跳过中间环境会警告
-- `/gitflow:promote` 不要求源环境 MR 已合并：提交清单只取**源任务分支自有提交**（本轮 `/gitflow:start` 之后新增），排除源环境历史提交与目标环境已含/补丁等价提交；源环境与目标环境长期分叉也不会把源环境历史带进清单，源环境 MR 与提升 MR 互不阻塞
+- `/gitflow:promote` 不要求源环境 MR 已合并：提交清单只取**源任务分支自有提交**，以本地 Git 配置 `branch.<branch>.gitflowBase` 为基线（`/gitflow:start` 创建分支时记录；旧分支首次使用自动记录或从 merge 提交恢复），用 `--first-parent` 排除基线之前与 sync 带入的环境历史，再排除目标环境已含/补丁等价提交；源环境 MR 与提升 MR 互不阻塞
 - `/gitflow:promote` 依赖源环境与目标环境的 `envs` 映射；任一缺失时该仓库无法提升
+- `/gitflow:deliver` 一次串联 commit → merge → 逐级 promote：缺省目标是 `active` 链顶；显式目标时经过源环境与目标之间的每一级 `active` 环境，每级都建 MR；每个环境独立从目标环境新建提升分支，直接 cherry-pick 原始任务分支自有提交
+- `/gitflow:deliver` 的跳过/续接只依赖 Git 分支、提交清单与 glab MR 状态，不需要额外配置；`envs` 仍需覆盖源环境与提升路径中的每一级
+- 任务分支基线 `branch.<branch>.gitflowBase` 是**本地 Git 配置**，不在 `~/.claude/gitflow.json` 中；`/gitflow:start` 创建分支时写入，`/gitflow:promote`、`/gitflow:deliver` 读取；旧分支首次使用会尝试自动记录/恢复，不要手工修改，除非需要重置分叉基线
 - 未指定环境时取 `default_env`，即链式顶端
 - `active` 用于临时停用某个环境；停用后命令拒绝该环境
 
