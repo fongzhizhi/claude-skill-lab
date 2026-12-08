@@ -2,13 +2,13 @@
 
 > 个人环境配置的维护源：全局个人指令 `CLAUDE.md`、多模型配置 profiles、MCP 服务声明与 VSCode 用户配置。
 
-本模块管理多类配置，但**通道分离**：`CLAUDE.md` 是纯静态知识文档，由 `claude-lab deploy settings` 直接复制；`settings.json` 含模型路由与 token，由 `claude-lab switch <profile>` 合并 profiles 生成；MCP 服务由 `deploy settings` / `switch` 同步到 `~/.claude.json` 的 user scope；`vscode/` 下的编辑器配置由 `claude-lab vscode` 同步到本地 VSCode 用户目录。各类配置更新节奏与部署机制不同，互不干扰。
+本模块管理多类配置，但**通道分离**：`CLAUDE.md` 是纯静态指令文档，由 `claude-lab deploy settings` 直接复制；`settings.json` 含模型路由与 token，由 `claude-lab switch <profile>` 合并 profiles 生成；MCP 服务由 `deploy settings` / `switch` 同步到 `~/.claude.json` 的 user scope；`vscode/` 下的编辑器配置由 `claude-lab vscode` 同步到本地 VSCode 用户目录。各类配置更新节奏与部署机制不同，互不干扰。
 
 ## 功能 / 内容
 
 | 文件 | 作用 | 部署通道 |
 | --- | --- | --- |
-| `CLAUDE.md` | 全局个人指令（跨项目环境知识：嘉立创EDA 多仓库架构、消息总线阅读规则等） | `claude-lab deploy settings` → `~/.claude/CLAUDE.md` |
+| `CLAUDE.md` | 全局个人指令（跨项目协作约定：大文件/长任务上下文管理；环境知识：嘉立创EDA 多仓库架构、消息总线阅读规则等） | `claude-lab deploy settings` → `~/.claude/CLAUDE.md` |
 | `profiles/_base.json` | 多模型公共配置基座 | `claude-lab switch` 的输入，不直接部署 |
 | `profiles/<profile>.json` | 各模型差异配置 | 同上 |
 | `mcp.json` | MCP 服务声明（结构同 `.mcp.json` 的 `mcpServers`） | `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层（user scope） |
@@ -22,7 +22,7 @@
 2. **按通道分离**：`CLAUDE.md` 由 `deploy` 纯静态复制；`settings.json` 由 `switch` 深度合并 profiles 后写入；`vscode/*` 由独立的 `claude-lab vscode` 同步。`deploy` 永久跳过 `settings.json`，避免模板占位符覆盖真实 token；`deploy --all` 也不会触碰 VSCode 配置，避免误覆盖编辑器本地设置。
 3. **多模型配置用"基座 + 差异"**：`profiles/_base.json` 存公共配置，各模型文件只放差异字段。
 4. **MCP 走独立文件与独立存储**：Claude Code 不读取 `settings.json` 里的 `mcpServers`，MCP 声明单独放在 `mcp.json`，由 `deploy settings` / `switch` 同步到 `~/.claude.json` 顶层 `mcpServers`（user scope）。`switch` 会兜底剥离 profile 中误写的 `mcpServers`，避免死键写进 `settings.json`。
-5. **全局与项目级分工**：`settings/CLAUDE.md` 只保留跨项目生效的环境知识；仓库自身的模块体系、规范体系等说明在项目级 `CLAUDE.md`，避免双头维护。
+5. **全局与项目级分工**：`settings/CLAUDE.md` 只保留跨项目生效的协作约定与环境知识；仓库自身的模块体系、规范体系等说明在项目级 `CLAUDE.md`，避免双头维护。
 6. **不提供卸载**：`~/.claude/CLAUDE.md` 与 `settings.json` 是个人环境本体，`claude-lab remove settings` 会被拒绝（与 gitinit 同理）。
 
 ## 前置依赖

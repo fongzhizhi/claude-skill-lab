@@ -2,6 +2,15 @@
 
 <!-- 记录 settings/ 下的每次配置变更。 -->
 
+## 2026-12-08
+
+- `settings/CLAUDE.md` 新增「上下文管理：大文件与长任务」跨项目协作约定：
+  - 大文件按「先 Grep/Glob 定位 → Read 局部读取 → 派 subagent 通读并回传结论」递进，避免整读、避免把命令全量输出带进主上下文
+  - 长任务先拆阶段、阶段结论落盘作为检查点；独立长任务派发全新 subagent，主 agent 只负责规划、拆分、派发、验收与最终决策
+  - 明确 subagent brief 需自包含（目标/路径/边界/约束/输出格式）、不回传大段原文、主 agent 抽样核验并负责向用户转述
+  - 不适用下放的场景（强交互、视觉验证、短任务）留在主会话；无关任务及时 `/clear`；压缩无效时先写交接文档再新开会话
+- 同步更新 `settings/README.md` 对 `CLAUDE.md` 的定位描述（跨项目协作约定 + 环境知识）
+
 ## 2026-11-30
 
 - 修复 MCP 配置从未生效的问题：根因是 Claude Code 不读取 `~/.claude/settings.json` 的 `mcpServers`（settings schema 无此键，MCP 加载器也不读取），user scope 的 MCP 服务实际存储在 `~/.claude.json` 顶层 `mcpServers`
